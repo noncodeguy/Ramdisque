@@ -1,0 +1,1021 @@
+#!/usr/bin/env bash
+
+# 32-bit SSH Ramdisk Builder & Loader (Auto-Detect Version)
+
+set -euo pipefail
+trap 'echo "[x] $LINENO Failed at command: $BASH_COMMAND"' ERR
+
+# ==================== 基础路径与日志 ====================
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+KEYS="$DIR/resources"
+RES="$DIR/"
+TAR="$DIR/resources/sshtars"
+OUT="$DIR/sshramdisk"
+
+# 检测系统和架构
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+BUNDLES_DIR="$DIR/resources/patch_32"
+ARCH=$(uname -m)
+BIN="$DIR/bin"
+
+# ---- bspatch 检测（iPod2,1 需要）----
+BSPATCH="$(command -v bspatch 2>/dev/null || true)"
+[[ -z "$BSPATCH" && -x "$BIN/bspatch" ]] && BSPATCH="$BIN/bspatch"
+[[ -z "$BSPATCH" ]] && warn "bspatch not found. iPod2,1 and early S5L8900 processors' build will fail. Install: brew install bsdiff" && exit
+
+[[ ! -d "$BIN" ]] && { echo -e "\033[31m[Error]\033[0m Cannot find binaries directory: $BIN"; exit 1; }
+
+color_R=$(tput setaf 9)
+color_G=$(tput setaf 10)
+color_B=$(tput setaf 12)
+color_Y=$(tput setaf 208)
+color_N=$(tput sgr0)
+
+echo_code() { echo "${color_B}    ${1}${color_N}"; }
+echo_input() { echo "${color_Y}[Input] ${1}${color_N}"; }
+log() { echo "${color_G}[*] ${1}${color_N}"; }
+warn() { echo "${color_Y}[WARNING] ${1}${color_N}"; }
+error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
+
+# ==================== 参数解析与默认值 ====================
+action="build"
+device=""
+version=""
+build=""
+is_kdfu=0
+build_only=1
+force_build=0
+iboot_only=0
+use_proxy=0
+
+while [[ "$#" -gt 0 ]]; do
+    case $1 in
+        boot)         action="boot" ;;
+        -d|-i|-b)
+            if [[ "$#" -lt 2 || -z "${2:-}" ]]; then
+                echo "[Error] Option '$1' requires a value" >&2
+                echo "Usage: $0 [boot] [-d device -i version -b build] [--kdfu] [--build-only] [--force] [--iboot-only]" >&2
+                exit 1
+            fi
+            case $1 in
+                -d) device="$2" ;;
+                -i) version="$2" ;;
+                -b) build="$2" ;;
+            esac
+            shift
+            ;;
+        --kdfu)       is_kdfu=1 ;;
+        --boot-after-create) build_only=0 ;;
+        --force)      force_build=1 ;;
+        --iboot-only) iboot_only=1 ;;
+        --proxy)      use_proxy=1
+        *) echo "Usage: $0 [boot] [-d device -i version -b build] [--kdfu] [--build-only] [--force] [--iboot-only]" >&2; exit 1 ;;
+    esac
+    shift
+done
+
+if [[ "$use_proxy" == '1' ]]; then
+    proxy="https://gh-proxy.org/raw.githubusercontent.com"
+else
+    proxy="https://raw.githubusercontent.com"
+fi
+
+# ===== boot 模式专用：从 sshramdisk 目录推断 workdir =====
+WORK_FROM_CANDIDATE=""
+if [[ "$action" == "boot" ]]; then
+    candidate=""
+    if [[ -n "$device" ]]; then
+        candidate=$(ls -dt "$OUT"/*"-${device}-"* 2>/dev/null | head -1)
+    fi
+    if [[ -z "$candidate" ]]; then
+        candidate=$(ls -dt "$OUT"/*/ 2>/dev/null | head -1)
+        candidate="${candidate%/}"
+    fi
+    [[ -z "$candidate" || ! -d "$candidate" ]] && \
+        error "No ramdisk found under $OUT. Build first, or pass -d <device>."
+
+    base=$(basename "$candidate")
+    log "boot: auto-selected workdir -> $base"
+
+    # 目录格式: ECID-device-version（三段均不含 '-'）
+    ecid_from_dir="${base%%-*}"
+    rest_after_ecid="${base#*-}"
+    version_from_dir="${rest_after_ecid##*-}"
+    device_from_dir="${rest_after_ecid%-*}"
+
+    [[ -z "$device" ]] && device="$device_from_dir"
+    [[ -z "$version" ]] && version="$version_from_dir"
+    ECID="$ecid_from_dir"
+    WORK_FROM_CANDIDATE="$candidate"
+fi
+# ===== 推断块结束 =====
+
+# ==================== 自动检测设备信息 ====================
+if [[ -z "$WORK_FROM_CANDIDATE" && ( -z "$device" || -z "$version" || -z "$build" ) ]]; then
+    # 尝试正常模式
+    if "$BIN/ideviceinfo" -k ProductType >/dev/null 2>&1; then
+        device=$("$BIN/ideviceinfo" -k ProductType)
+        version=$("$BIN/ideviceinfo" -k ProductVersion)
+        build=$("$BIN/ideviceinfo" -k BuildVersion)
+        maj=$(echo "$version" | cut -d. -f1)
+        min=$(echo "$version" | cut -d. -f2)
+        log "Device info: $device | iOS $version ($build)"
+    else
+        # 尝试从 DFU/Recovery 读取机型
+        device=$("$BIN/irecovery" -q 2>/dev/null | grep "PRODUCT" | awk '{print $2}' | tr -d '[:space:]' || true)
+        if [[ -n "$device" ]]; then
+            if [[ "$action" == "build" ]]; then
+                error "Device is in Recovery/DFU mode。\nPlease specify the arguments: -i <version> -b <BuildID>。"
+            else
+                # 如果只是 boot，但没有指定版本，那找不到文件夹了
+                error "Cannot detect iOS version in DFU mode. Please specify: -d $device -i <version> -b <BuildID>"
+            fi
+        else
+            error "No device detected. Please specify -d -i -b arguments"
+        fi
+    fi
+fi
+
+# ==================== 硬件代号与芯片判定 ====================
+case $device in
+    # === S5L8900 系列 (proc=1) ===
+    iPhone1,1) model="m68ap"; proc="1" ;;
+    iPhone1,2) model="n82ap"; proc="1" ;;
+    iPod1,1)   model="n45ap"; proc="1" ;;
+
+    # === S5L8720 / 8920 / 8922 / A4 系列 (proc=4) ===
+    iPhone2,1) model="n88ap"; proc="4" ;;   
+    iPhone3,1) model="n90ap"; proc="4" ;;
+    iPhone3,2) model="n90bap"; proc="4" ;;
+    iPhone3,3) model="n92ap"; proc="4" ;; 
+    iPod2,1)  model="n72ap"; proc="4" ;;
+    iPod3,1)  model="n18ap"; proc="4" ;;
+    iPod4,1)  model="n81ap"; proc="4" ;;
+    iPad1,1)  model="k48ap"; proc="4" ;;
+
+    # === A5 / A5X 系列 (proc=5) ===
+    iPad2,1) model="k93ap";  proc="5" ;;
+    iPad2,2) model="k94ap";  proc="5" ;;
+    iPad2,3) model="k95ap";  proc="5" ;;
+    iPad2,4) model="k93aap"; proc="5" ;;
+    iPad2,5) model="p105ap"; proc="5" ;;   
+    iPad2,6) model="p106ap"; proc="5" ;;   
+    iPad2,7) model="p107ap"; proc="5" ;;   
+    iPad3,1) model="j1ap";   proc="5" ;;
+    iPad3,2) model="j2ap";   proc="5" ;;
+    iPad3,3) model="j2aap";  proc="5" ;;
+    iPhone4,1) model="n94ap"; proc="4" ;;  
+    iPod5,1) model="n78ap";  proc="5" ;;
+
+    # === A6 / A6X 系列 (proc=6) ===
+    iPhone5,1) model="n41ap"; proc="6" ;;
+    iPhone5,2) model="n42ap"; proc="6" ;;
+    iPhone5,3) model="n48ap"; proc="6" ;;
+    iPhone5,4) model="n49ap"; proc="6" ;;
+    iPad3,4)   model="p101ap"; proc="6" ;;
+    iPad3,5)   model="p102ap"; proc="6" ;;
+    iPad3,6)   model="p103ap"; proc="6" ;;
+
+    *) error "Device $device is not supported." ;;
+esac
+
+# ==================== ECID 获取 ====================
+# 正常模式：ideviceinfo -k UniqueChipID，输出已是 10 进制
+ecid_from_idevice() {
+    "$BIN/ideviceinfo" -k UniqueChipID 2>/dev/null | tr -d '[:space:]'
+}
+
+ecid_from_irecovery() {
+    local out raw
+    out=$("$BIN/irecovery" -q 2>/dev/null) || return 1
+    [[ -z "$out" ]] && return 1
+
+    # 方案1：括号里的十进制 —— ECID: 0x... (982843122957)  ← 你的格式，优先用
+    raw=$(printf '%s\n' "$out" \
+        | grep -oE 'ECID:[^(]*\([0-9]+\)' \
+        | grep -oE '\([0-9]+\)' \
+        | head -1 \
+        | tr -d '()')
+    if [[ -n "$raw" && "$raw" =~ ^[0-9]+$ ]]; then
+        printf '%s\n' "$raw"
+        return 0
+    fi
+
+    # 方案2：0x 十六进制 —— ECID: 0x...  或  ECID:0x...
+    # 去掉所有空格以兼容带空格和不带空格两种写法
+    raw=$(printf '%s\n' "$out" \
+        | tr -d ' ' \
+        | grep -oE 'ECID:0[xX][0-9a-fA-F]+' \
+        | sed 's/^ECID://' \
+        | head -1)
+    if [[ -n "$raw" ]]; then
+        printf '%d\n' "$raw" 2>/dev/null && return 0
+    fi
+
+    # 方案3：裸十六进制 —— ECID:000003293C113D76
+    raw=$(printf '%s\n' "$out" \
+        | tr -d ' ' \
+        | grep -oE 'ECID:[0-9a-fA-F]+' \
+        | sed 's/^ECID://' \
+        | head -1)
+    if [[ -n "$raw" && "$raw" =~ ^[0-9a-fA-F]+$ ]]; then
+        printf '%d\n' "0x$raw" 2>/dev/null && return 0
+    fi
+
+    return 1
+}
+
+get_ecid() {
+    local e
+    e=$(ecid_from_idevice) || true
+    [[ -n "$e" ]] && { printf '%s\n' "$e"; return 0; }
+    e=$(ecid_from_irecovery) || true
+    [[ -n "$e" ]] && { printf '%s\n' "$e"; return 0; }
+    return 1
+}
+
+# ==================== 缓存路径定义 ====================
+if [[ -n "$WORK_FROM_CANDIDATE" ]]; then
+    # boot 模式：直接用推断出的目录
+    WORK="$WORK_FROM_CANDIDATE"
+else
+    # build 模式：获取 ECID 拼目录
+    if [[ -z "${ECID:-}" ]]; then
+        ECID="$(get_ecid || true)"
+    fi
+    if [[ -z "${ECID:-}" ]]; then
+        warn "Cannot detect ECID (device not connected in normal/DFU/Recovery mode?). Using 'unknown'."
+        ECID="unknown"
+    fi
+    WORK="$OUT/${ECID}-${device}-${version}"
+fi
+log "Work directory: $WORK"
+
+# ==================== 固件密钥获取 ====================
+fwkey_get() {
+    local device="$1"
+    local build="$2"
+    local cache_dir="other/fwkey"
+    local cache_file="$cache_dir/${device}_${build}.json"
+    local base_url="$proxy/LukeZGD/Legacy-iOS-Kit-Keys/033cbc09511de587e1ea4255e26662be543cbb51"
+    local url="${base_url}/${device}/${build}/index.html"
+
+    mkdir -p "$cache_dir"
+
+    if [ -s "$cache_file" ] && "$BIN/jq" -e '.keys' "$cache_file" > /dev/null 2>&1; then
+        cat "$cache_file"
+        return 0
+    fi
+
+    log "Fetching firmware keys: ${device} ${build}" >&2
+    if ! curl -sL "$url" -o "$cache_file"; then
+        rm -f "$cache_file"
+        return 1
+    fi
+
+    if ! "$BIN/jq" -e '.keys' "$cache_file" > /dev/null 2>&1; then
+        rm -f "$cache_file"
+        return 1
+    fi
+
+    cat "$cache_file"
+}
+
+fwkey_ivkey() {
+    local json="$1"
+    local image="$2"
+    local board_prefix="$3"
+    local iv key
+    
+    if [ -n "$board_prefix" ] && [ -n "$json" ]; then
+        iv=$(printf '%s' "$json" | "$BIN/jq" -r --arg img "$image" --arg bp "$board_prefix" \
+            '.keys[] | select(.image | startswith($img)) | select(.filename | contains($bp)) | .iv' 2>/dev/null | head -1)
+        key=$(printf '%s' "$json" | "$BIN/jq" -r --arg img "$image" --arg bp "$board_prefix" \
+            '.keys[] | select(.image | startswith($img)) | select(.filename | contains($bp)) | .key' 2>/dev/null | head -1)
+    fi
+    
+    if [ -z "$iv" ] || [ -z "$key" ] || [ "$iv" = "null" ] || [ "$key" = "null" ]; then
+        iv=$(printf '%s' "$json" | "$BIN/jq" -r --arg img "$image" '.keys[] | select(.image == $img) | .iv' 2>/dev/null | head -1)
+        key=$(printf '%s' "$json" | "$BIN/jq" -r --arg img "$image" '.keys[] | select(.image == $img) | .key' 2>/dev/null | head -1)
+    fi
+    
+    if [ -n "$iv" ] && [ -n "$key" ] && [ "$iv" != "null" ] && [ "$key" != "null" ]; then
+        printf '%s %s' "$iv" "$key"
+    fi
+}
+
+get_irec_field() {
+    local key="$1"
+    echo "$IREC_OUT" | grep "^${key}:" | cut -d: -f2- | tr -d '[:space:]'
+}
+
+check_kdfu() {
+    local IREC_OUT 
+    local srtg 
+    local ecidcheck
+    IREC_OUT=$("$BIN"/irecovery -q 2>/dev/null)
+    srtg=$(echo "$IREC_OUT" | grep '^SRTG:' | cut -d: -f2- | tr -d '[:space:]')
+    ecidcheck=$(echo "$IREC_OUT" | grep '^ECID:' | cut -d: -f2- | tr -d '[:space:]')
+    if [ -z "$srtg" ] && [ -n "$ecidcheck" ]; then
+        log "No SRTG detected, already pwned iBSS, Successfully entered kDFU mode, continuing..."
+    else
+        error "Not in kDFU...It could be a bug or maybe your device is taking a nap, press power button to wake it up!"
+        exit 1
+    fi
+}
+
+patch_ibss() {
+    # 为 iPad1,1 iOS 3.2/4.x 生成 pwnediBSS.dfu
+    # 用 iPad1,1 最新 build (9B206, iOS 5.1.1) 的 iBSS 来 patch
+    local ibss_build="9B206"
+    local ibss_url
+    ibss_url=$(curl -sL "https://api.ipsw.me/v4/device/$device?type=ipsw" \
+        | "$BIN/jq" -r ".firmwares[] | select(.buildid == \"$ibss_build\") | .url")
+    [[ -z "$ibss_url" || "$ibss_url" == "null" ]] && error "Cannot get IPSW URL for $device $ibss_build"
+
+    local fw_json
+    fw_json=$(fwkey_get "$device" "$ibss_build") || error "Cannot fetch keys for $device $ibss_build"
+
+    log "patch_ibss: downloading iBSS for build $ibss_build"
+    "$BIN/pzb" -g "Firmware/dfu/iBSS.$model.RELEASE.dfu" "$ibss_url" < /dev/null \
+        || error "pzb iBSS failed"
+    local orig="iBSS.$model.RELEASE.dfu"
+    [[ -s "$orig" ]] || error "iBSS.$model.RELEASE.dfu not extracted"
+
+    local iv key
+    read -r iv key <<< "$(fwkey_ivkey "$fw_json" "iBSS" "$model")"
+    [[ -z "$iv" || -z "$key" || "$iv" == "null" || "$key" == "null" ]] && \
+        error "No iBSS iv/key for $device $ibss_build"
+
+    log "patch_ibss: decrypting iBSS"
+    "$BIN/xpwntool" "$orig" iBSS.dec -iv "$iv" -k "$key" -decrypt < /dev/null
+    [[ -s iBSS.dec ]] || error "iBSS.dec empty"
+
+    log "patch_ibss: patching iBSS"
+    set +e
+    "$BIN/iBoot32Patcher" iBSS.dec pwnediBSS --rsa < /dev/null
+    local rc=$?
+    set -e
+    [[ $rc -ne 0 ]] && warn "iBoot32Patcher rc=$rc (may still have output)"
+    [[ -s pwnediBSS ]] || error "iBoot32Patcher produced no pwnediBSS"
+
+    log "patch_ibss: repacking to dfu"
+    "$BIN/xpwntool" pwnediBSS pwnediBSS.dfu -t "$orig" < /dev/null
+    [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu not generated"
+    log "patch_ibss: pwnediBSS.dfu OK ($(stat -f%z pwnediBSS.dfu) bytes)"
+
+    # 清理中间文件
+    rm -f "$orig" iBSS.dec pwnediBSS
+}
+
+find_patch() {
+    local component="$1"
+    local bundle_path=""
+
+    if [[ -n "${version:-}" ]]; then
+        bundle_path="$BUNDLES_DIR/Down_${device}_${version}_${build}.bundle"
+        [[ -d "$bundle_path" ]] || bundle_path=""
+    fi
+
+    if [[ -z "$bundle_path" ]]; then
+        local cand
+        for cand in "$BUNDLES_DIR/Down_${device}_"*"_${build}.bundle"; do
+            [[ -d "$cand" ]] && bundle_path="$cand" && break
+        done
+    fi
+
+    [[ -n "$bundle_path" && -d "$bundle_path" ]] || return 1
+
+    local patch_file=""
+    case "$component" in
+        iBSS)
+            patch_file=$(find "$bundle_path" -maxdepth 1 \
+                \( -name "iBSS.${model}.RELEASE.patch" -o -name "iBSS.${model}.patch" \) \
+                2>/dev/null | head -1)
+            ;;
+        kernelcache)
+            patch_file=$(find "$bundle_path" -maxdepth 1 \
+                \( -name "kernelcache.release.patch" -o -name "kernelcache.patch" \) \
+                2>/dev/null | head -1)
+            ;;
+    esac
+
+    if [[ -n "$patch_file" && -s "$patch_file" ]]; then
+        printf '%s\n' "$patch_file"
+        return 0
+    fi
+    return 1
+}
+
+# ==================== 制作阶段 ====================
+build_ramdisk() {
+    log "Created work directory: $WORK"
+    mkdir -p "$WORK"
+    cd "$WORK"
+
+    local PATCH_DIR="$DIR/resources/${device}"
+
+    local use_mirror=""
+    case "$device" in
+        iPod1,1) [[ "$build" == 5* || "$build" == 7* ]] && use_mirror=1 ;;
+        iPod2,1) [[ "$build" == 7* ]] && use_mirror=1 ;;
+    esac
+
+    if [[ -n "$use_mirror" && -z "$version" ]]; then
+        case "$build" in
+            5A347)  version="2.0"   ;;
+            5B108)  version="2.0.1" ;;
+            5F136)  version="2.0.2" ;;
+            5G77)   version="2.1"   ;;
+            5H11)   version="2.2"   ;;
+            5H11a)  version="2.2.1" ;;
+            5J11)   version="2.2.1" ;;
+            7A341)  version="3.0"   ;;
+            7A400)  version="3.0.1" ;;
+            7C144)  version="3.1"   ;;
+            7C144a) version="3.1"   ;;
+            7D11)   version="3.1.2" ;;
+            7E18)   version="3.1.3" ;;
+        esac
+    fi
+
+    local ibss_patch=""
+    local kc_patch=""
+
+    if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
+        if ibss_patch=$(find_patch "iBSS"); then
+            log "Using iBSS patch: $ibss_patch"
+        else
+            ibss_patch="$PATCH_DIR/iBSS.${model}.RELEASE.patch"
+            warn "Bundle patch not found, falling back to $ibss_patch"
+        fi
+
+        if kc_patch=$(find_patch "kernelcache"); then
+            log "Using kernelcache patch: $kc_patch"
+        else
+            kc_patch="$PATCH_DIR/kernelcache.release.patch"
+            warn "Bundle patch not found, falling back to $kc_patch"
+        fi
+
+        [[ -s "$ibss_patch" ]] || error "iBSS patch missing: $ibss_patch"
+        [[ -s "$kc_patch" ]] || error "kernelcache patch missing: $kc_patch"
+    fi
+
+    log "Getting ipsw download links..."
+    local ipsw_url=""
+
+    if [[ -n "$use_mirror" && -n "$version" ]]; then
+        ipsw_url="https://invoxiplaygames.uk/ipsw/${device}_${version}_${build}_Restore.ipsw"
+        log "Using community mirror: $ipsw_url"
+    else
+        ipsw_url=$(curl -sL "https://api.ipsw.me/v4/device/$device?type=ipsw" 2>/dev/null \
+            | "$BIN/jq" -r ".firmwares[] | select(.buildid == \"$build\" or .version == \"$version\") | .url" 2>/dev/null \
+            | head -1)
+        [[ "$ipsw_url" == "null" ]] && ipsw_url=""
+
+        if [[ -z "$ipsw_url" ]]; then
+            warn "Remote API returned no URL; trying local firmwares.json..."
+            ipsw_url=$("$BIN/jq" -r --arg dev "$device" --arg sel "$build" --arg ver "$version" '
+                .devices[$dev].firmwares[]
+                | select(.buildid == $sel or .version == $ver)
+                | .url // empty
+            ' "$DIR/resources/firmwares.json" 2>/dev/null | head -1)
+        fi
+    fi
+
+    if [[ -z "$ipsw_url" || "$ipsw_url" == "null" ]]; then
+        error "Cannot get ipsw link for $device $build"
+        error "Fix: pass --url <direct-ipsw-link> or add url to resources/firmwares.json"
+        exit 1
+    fi
+
+    log "IPSW URL: $ipsw_url"
+
+    local fw_json
+    fw_json=$(fwkey_get "$device" "$build") || error "Failed to fetch firmware keys"
+
+    log "Getting iBSS/iBEC..."
+    "$BIN/pzb" -g "Firmware/dfu/iBSS.$model.RELEASE.dfu" "$ipsw_url"
+    "$BIN/pzb" -g "Firmware/dfu/iBEC.$model.RELEASE.dfu" "$ipsw_url"
+    # 保留原始 img3 副本作为 template（清理时不会删）
+    cp "iBSS.$model.RELEASE.dfu" iBSS.orig
+    cp "iBEC.$model.RELEASE.dfu" iBEC.orig
+    # ---- S5L8900: 额外提取 WTF 并打 Pwnage 2.0 补丁 ----
+    if [[ "${proc:-}" == "1" ]]; then
+        log "S5L8900: extracting WTF.s5l8900xall.RELEASE.dfu..."
+        "$BIN/pzb" -g "Firmware/dfu/WTF.s5l8900xall.RELEASE.dfu" "$ipsw_url" < /dev/null \
+            || error "pzb: WTF extraction failed"
+        [[ -s "WTF.s5l8900xall.RELEASE.dfu" ]] || error "WTF not extracted"
+
+        local WTF_PATCH="$DIR/resources/patch_32/WTF.s5l8900xall.RELEASE.patch"
+        [[ -s "$WTF_PATCH" ]] || {
+            error "WTF patch missing: $WTF_PATCH"
+            exit 1
+        }
+
+        log "S5L8900: patching WTF (Pwnage 2.0)..."
+        "$BSPATCH" "WTF.s5l8900xall.RELEASE.dfu" "WTF.patched" "$WTF_PATCH" \
+            || error "bspatch WTF failed"
+        [[ -s "WTF.patched" ]] || error "WTF.patched not generated"
+        log "WTF.patched OK ($(stat -f%z WTF.patched) bytes)"
+    fi
+    log "Templates saved: iBSS.orig ($(stat -f%z iBSS.orig) bytes), iBEC.orig ($(stat -f%z iBEC.orig) bytes)"
+    
+    log "Decrypting iBSS..."
+    read -r iv key <<< "$(fwkey_ivkey "$fw_json" "iBSS" "$model")"
+    if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
+        "$BIN/xpwntool" "iBSS.$model.RELEASE.dfu" iBSS.dec -iv "$iv" -k "$key" < /dev/null
+    else
+        "$BIN/xpwntool" "iBSS.$model.RELEASE.dfu" iBSS.dec -iv "$iv" -k "$key" -decrypt < /dev/null
+    fi
+    [[ -s iBSS.dec ]] || error "iBSS.dec failed (iv=$iv key=$key)"
+
+    log "Decrypting iBEC..."
+    read -r iv key <<< "$(fwkey_ivkey "$fw_json" "iBEC" "$model")"
+    "$BIN/xpwntool" "iBEC.$model.RELEASE.dfu" iBEC.dec -iv "$iv" -k "$key" -decrypt
+
+    # ---- iBSS ----
+    if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
+        log "Patching iBSS (bspatch: ${device})..."
+        "$BSPATCH" iBSS.dec iBSS.patched "$ibss_patch"
+        [[ -s iBSS.patched ]] || error "bspatch iBSS failed"
+        local expected_sz=$(stat -f%z iBSS.dec)
+        [[ "$(stat -f%z iBSS.patched)" == "$expected_sz" ]] || \
+            warn "bspatch iBSS size mismatch (expected $expected_sz)"
+        "$BIN/xpwntool" iBSS.patched iBSS -t iBSS.orig < /dev/null
+        [[ -s iBSS ]] || error "iBSS repack failed"
+        log "iBSS repacked OK ($(stat -f%z iBSS) bytes)"
+    else
+        log "Patching iBSS..."
+        "$BIN/xpwntool" iBSS.dec iBSS.raw < /dev/null
+        [[ -s iBSS.raw ]] || error "iBSS.raw strip failed"
+
+        set +e
+        "$BIN/iBoot32Patcher" iBSS.raw iBSS.patched --rsa --debug < /dev/null
+        PATCHER_RC=$?
+        set -e
+        [[ $PATCHER_RC -ne 0 ]] && warn "iBoot32Patcher(iBSS) rc=$PATCHER_RC"
+        [[ -s iBSS.patched ]] || error "iBSS.patched MISSING (rc=$PATCHER_RC)"
+        log "iBSS patched OK ($(stat -f%z iBSS.patched) bytes, rc=$PATCHER_RC)"
+
+        "$BIN/xpwntool" iBSS.patched iBSS -t iBSS.dec < /dev/null
+        [[ -s iBSS ]] || error "iBSS repack failed"
+    fi
+
+    if [[ "$device" == "iPad1,1" && "$build" != 9* ]]; then
+        log "iPad1,1 non-iOS-5 (build=$build): Getting pwned iBSS"
+        patch_ibss
+    fi
+
+    # ---- iBEC ----
+    if [[ $build == "7"* || $build == "8"* ]] && [[ $device != "iPad"* ]]; then
+        log "Non-iPad idevice on iOS 3/4 detected, skipping iBEC patch..."
+        cp iBEC.dec iBEC
+    else
+        log "Patching iBEC..."
+        "$BIN/xpwntool" iBEC.dec iBEC.raw < /dev/null
+        [[ -s iBEC.raw ]] || error "iBEC.raw strip failed"
+
+        set +e
+        "$BIN/iBoot32Patcher" iBEC.raw iBEC.patched --rsa --ticket --debug -b "rd=md0 -v amfi=0xff cs_enforcement_disable=1 pio-error=0" < /dev/null
+        PATCHER_RC=$?
+        set -e
+        [[ $PATCHER_RC -ne 0 ]] && warn "iBoot32Patcher(iBEC) rc=$PATCHER_RC (signal kill on exit). Verifying file..."
+        [[ -s iBEC.patched ]] || error "iBEC.patched MISSING (rc=$PATCHER_RC)"
+        [[ "$(stat -f%z iBEC.raw)" == "$(stat -f%z iBEC.patched)" ]] || \
+            error "iBEC size mismatch"
+        log "iBEC patched OK ($(stat -f%z iBEC.patched) bytes, rc=$PATCHER_RC)"
+
+        "$BIN/xpwntool" iBEC.patched iBEC -t iBEC.dec < /dev/null
+        [[ -s iBEC ]] || error "iBEC repack failed"
+    fi
+
+    if [[ "$iboot_only" == '0' ]]; then
+        log "Resolving firmware components..."
+        # ---------- 1. 拿到至少一个可解析的 plist ----------
+        have_bm=0; have_rp=0
+        if "$BIN/pzb" -g BuildManifest.plist "$ipsw_url" < /dev/null 2>/dev/null \
+            && [[ -s BuildManifest.plist ]] \
+            && /usr/bin/plutil -extract 'BuildIdentities.0' xml1 -o /dev/null BuildManifest.plist 2>/dev/null; then
+            have_bm=1
+            log "[ok] BuildManifest.plist ($(stat -f%z BuildManifest.plist) bytes)"
+        fi
+        if "$BIN/pzb" -g Restore.plist "$ipsw_url" < /dev/null 2>/dev/null \
+            && [[ -s Restore.plist ]] \
+            && /usr/bin/plutil -p Restore.plist >/dev/null 2>&1; then
+            have_rp=1
+            log "[ok] Restore.plist ($(stat -f%z Restore.plist) bytes)"
+        fi
+        [[ $have_bm -eq 0 && $have_rp -eq 0 ]] && \
+            error "Neither BuildManifest.plist nor Restore.plist could be extracted from IPSW"
+
+        # ---------- 2. 从两个 plist 里抽值，谁有就用谁 ----------
+        RD_NAME=""; KC_NAME=""; DT_NAME=""
+
+        if [[ $have_bm -eq 1 ]]; then
+            RD_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.RestoreRamDisk.Info.Path'      raw -o - BuildManifest.plist 2>/dev/null || true)
+            KC_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.RestoreKernelCache.Info.Path' raw -o - BuildManifest.plist 2>/dev/null || true)
+            [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && \
+                KC_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.KernelCache.Info.Path'    raw -o - BuildManifest.plist 2>/dev/null || true)
+            DT_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.DeviceTree.Info.Path'         raw -o - BuildManifest.plist 2>/dev/null || true)
+        fi
+
+        # 任何一项没拿到 → 从 Restore.plist 补
+        if [[ -z "$RD_NAME" || "$RD_NAME" == "null" || -z "$KC_NAME" || "$KC_NAME" == "null" || -z "$DT_NAME" || "$DT_NAME" == "null" ]]; then
+            if [[ $have_rp -eq 0 ]]; then
+                "$BIN/pzb" -g Restore.plist "$ipsw_url" < /dev/null 2>/dev/null && have_rp=1 || true
+            fi
+            if [[ $have_rp -eq 1 ]]; then
+                [[ -z "$RD_NAME" || "$RD_NAME" == "null" ]] && RD_NAME=$(/usr/bin/plutil -extract 'RestoreRamdisk'       raw -o - Restore.plist 2>/dev/null || true)
+                [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && KC_NAME=$(/usr/bin/plutil -extract 'KernelCache'          raw -o - Restore.plist 2>/dev/null || true)
+                [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && KC_NAME=$(/usr/bin/plutil -extract 'KernelCache.Path'     raw -o - Restore.plist 2>/dev/null || true)
+                [[ -z "$DT_NAME" || "$DT_NAME" == "null" ]] && DT_NAME=$(/usr/bin/plutil -extract 'DeviceTree'           raw -o - Restore.plist 2>/dev/null || true)
+                [[ -z "$DT_NAME" || "$DT_NAME" == "null" ]] && DT_NAME=$(/usr/bin/plutil -extract 'DeviceTree.Path'      raw -o - Restore.plist 2>/dev/null || true)
+            fi
+        fi
+
+        # ---------- 3. 兜底：已知命名规则硬填 ----------
+        [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && KC_NAME="kernelcache.release.${model}"
+        [[ -z "$DT_NAME" || "$DT_NAME" == "null" ]] && DT_NAME="DeviceTree.${model}.img3"
+
+        # ---------- 4. 剥路径，只留文件名 ----------
+        RD_NAME=$(basename "${RD_NAME:-}"); [[ "$RD_NAME" == "null" ]] && RD_NAME=""
+        KC_NAME=$(basename "${KC_NAME:-}"); [[ "$KC_NAME" == "null" ]] && KC_NAME=""
+        DT_NAME=$(basename "${DT_NAME:-}"); [[ "$DT_NAME" == "null" ]] && DT_NAME=""
+
+        [[ -z "$RD_NAME" ]] && error "Cannot resolve RestoreRamdisk (both plists failed)"
+        [[ -z "$KC_NAME" ]] && error "Cannot resolve Kernelcache (both plists failed)"
+        [[ -z "$DT_NAME" ]] && error "Cannot resolve DeviceTree  (both plists failed)"
+
+        log "RestoreRamdisk: $RD_NAME"
+        log "Kernelcache:    $KC_NAME"
+        log "DeviceTree:     $DT_NAME"
+
+        # ---------- 5. 真正提取三个文件（你之前漏掉的就是这段）----------
+        log "Extracting RestoreRamdisk / Kernelcache / DeviceTree..."
+        "$BIN/pzb" -g "$RD_NAME" "$ipsw_url" < /dev/null || error "pzb: $RD_NAME failed"
+        [[ -s "$RD_NAME" ]] || error "$RD_NAME not extracted"
+
+        "$BIN/pzb" -g "$KC_NAME" "$ipsw_url" < /dev/null || error "pzb: $KC_NAME failed"
+        [[ -s "$KC_NAME" ]] || error "$KC_NAME not extracted"
+
+        "$BIN/pzb" -g "Firmware/all_flash/all_flash.${model}.production/$DT_NAME" "$ipsw_url" < /dev/null \
+            || error "pzb: $DT_NAME failed"
+        [[ -s "$DT_NAME" ]] || error "$DT_NAME not extracted"
+        # 保留原始 kernelcache img3 副本作为 template
+        cp "$KC_NAME" Kernelcache.orig
+        log "Kernelcache.orig: $(stat -f%z Kernelcache.orig) bytes"
+
+        log "all three extracted OK"
+
+        log "Decrypting RestoreRamdisk..."
+        read -r iv key <<< "$(fwkey_ivkey "$fw_json" "RestoreRamdisk" "$model")"
+        "$BIN/xpwntool" "$RD_NAME" RestoreRamdisk.dec -iv "$iv" -k "$key" -decrypt
+
+        log "Decrypting Kernelcache..."
+        read -r iv key <<< "$(fwkey_ivkey "$fw_json" "Kernelcache" "$model")"
+        if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
+            "$BIN/xpwntool" "$KC_NAME" kernelcache.dec -iv "$iv" -k "$key" < /dev/null
+        else
+            "$BIN/xpwntool" "$KC_NAME" kernelcache.dec -iv "$iv" -k "$key" -decrypt < /dev/null
+        fi
+        [[ -s kernelcache.dec ]] || error "kernelcache.dec failed (src=$KC_NAME)"
+        log "kernelcache.dec OK ($(stat -f%z kernelcache.dec) bytes)"
+
+        if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
+            log "Patching Kernelcache (bspatch: ${device})..."
+            mv kernelcache.dec Kernelcache0.dec
+            "$BSPATCH" Kernelcache0.dec Kernelcache.patched "$kc_patch"
+            [[ -s Kernelcache.patched ]] || error "bspatch kernelcache failed"
+            local patched_sz=$(stat -f%z Kernelcache.patched)
+            log "Kernelcache.patched: $patched_sz bytes"
+            [[ "$patched_sz" == "$(stat -f%z Kernelcache0.dec)" ]] || \
+                warn "WARN: patched size != input size (bspatch may have truncated)"
+
+            # 用 Kernelcache.orig 作为 template（LIK 同款做法）
+            [[ -s Kernelcache.orig ]] || error "Kernelcache.orig missing (template)"
+            "$BIN/xpwntool" Kernelcache.patched kernelcache.dec -t Kernelcache.orig -iv "$iv" -k "$key" < /dev/null
+            [[ -s kernelcache.dec ]] || error "kernelcache.dec repack failed"
+            local repacked_sz=$(stat -f%z kernelcache.dec)
+            log "kernelcache patched+repacked OK ($repacked_sz bytes)"
+            log "Expected size: ~$(stat -f%z Kernelcache.orig) bytes (img3 template size)"
+        fi
+
+        if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
+            log "iPod2,1: DeviceTree uses original img3 (skip decryption)"
+            cp "$DT_NAME" DeviceTree.dec
+            [[ -s DeviceTree.dec ]] || error "DeviceTree copy failed"
+            log "DeviceTree.dec OK ($(stat -f%z DeviceTree.dec) bytes, un-decrypted img3)"
+        else
+            log "Decrypting DeviceTree..."
+            read -r iv key <<< "$(fwkey_ivkey "$fw_json" "DeviceTree" "$model")"
+            "$BIN/xpwntool" "$DT_NAME" DeviceTree.dec -iv "$iv" -k "$key" -decrypt < /dev/null
+            [[ -s DeviceTree.dec ]] || error "DeviceTree.dec empty (src=$DT_NAME)"
+            log "DeviceTree.dec OK ($(stat -f%z DeviceTree.dec) bytes)"
+        fi
+
+        log "Packaging Ramdisk..."
+        "$BIN/xpwntool" RestoreRamdisk.dec Ramdisk.raw < /dev/null
+        "$BIN/hfsplus" Ramdisk.raw grow 32000000 < /dev/null || error "hfsplus grow failed"
+
+        # ==================== 写入 sbplist（所有 32 位 ramdisk）====================
+        [[ -s "$TAR/sbplist_old.tar" ]] || error "sbplist_old.tar missing: $TAR/sbplist_old.tar"
+        log "Adding sbplist_old.tar (springboard bypass)..."
+        "$BIN/hfsplus" Ramdisk.raw untar "$TAR/sbplist_old.tar" < /dev/null \
+            || error "hfsplus untar (sbplist_old.tar) failed"
+        log "sbplist_old.tar added OK"
+
+        # ==================== 写入 ssh（按架构分流）====================
+        if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
+            SSH_TAR_GZ="$TAR/ssh_old.tar.gz"
+            SSH_TAR="$TAR/ssh_old.tar"
+            SSH_LABEL="ssh_old (ARMv6 legacy tools)"
+        else
+            SSH_TAR_GZ="$TAR/ssh32.tar.gz"
+            SSH_TAR="$TAR/ssh32.tar"
+            SSH_LABEL="ssh32 (generic 32-bit ARMv7 tools)"
+        fi
+
+        [[ -s "$SSH_TAR_GZ" ]] || error "$(basename "$SSH_TAR_GZ") missing: $SSH_TAR_GZ"
+
+        # 解压 .tar.gz → .tar（.tar 已存在则跳过，避免重复解压）
+        if [[ ! -s "$SSH_TAR" ]]; then
+            log "Unpacking $(basename "$SSH_TAR_GZ")..."
+            gzip -d -k "$SSH_TAR_GZ" || error "gzip failed: $SSH_TAR_GZ"
+        fi
+        [[ -s "$SSH_TAR" ]] || error "Unpack failed, no $(basename "$SSH_TAR")"
+
+        log "Adding $SSH_LABEL..."
+        "$BIN/hfsplus" Ramdisk.raw untar "$SSH_TAR" < /dev/null \
+            || error "hfsplus untar ($(basename "$SSH_TAR")) failed, ramdisk will NOT boot properly"
+        log "ssh added OK"
+
+        log "Adding platform description..."
+        echo "placeholder" > "$device"
+        "$BIN/hfsplus" Ramdisk.raw add "$device" "/$device" < /dev/null \
+            || { warn "Platform description adding failed..."; warn "You cannot use the [Legacy Jailbreak] option on the Ramdisk Tools Panel"; sleep 2; }
+        rm -f "$device"
+        log "added platform description"
+
+        # ==================== 重新封装 ====================
+        "$BIN/xpwntool" Ramdisk.raw ramdisk.dmg -t RestoreRamdisk.dec < /dev/null
+        [[ -s ramdisk.dmg ]] || error "ramdisk.dmg not generated"
+        log "ramdisk.dmg OK ($(stat -f%z ramdisk.dmg))"
+
+        log "Cleaning cached files..."
+        rm -f *.raw *.patched *.dfu "$KC_NAME" RestoreRamdisk.dec "$RD_NAME" "$DT_NAME"
+        # 保留: iBSS.orig iBEC.orig Kernelcache.orig 作为 template
+        # 保留: $TAR/*.tar（解压后的，下次复用免重复解压）
+        log "Build Completed!"
+    else
+        log "Successfully downloaded & patched iBoot components"
+    fi
+}
+
+# ==================== 引导阶段 ====================
+load_ramdisk() {
+    cd "$WORK" || error "Cannot enter $WORK"
+    if [[ "$iboot_only" == '1' ]]; then
+        for f in iBoot.patched.bin; do
+            [[ ! -s "$f" ]] && error "$f not found in $WORK. Please rebuild."
+        done
+    else
+        for f in ramdisk.dmg iBSS iBEC DeviceTree.dec kernelcache.dec; do
+            [[ ! -s "$f" ]] && error "$f not found in $WORK. Please rebuild."
+        done
+    fi
+    if [[ "$device" == "iPad1,1" && "$build" != 9* ]]; then
+        [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu missing for iPad1,1 non-iOS-5, rebuild"
+    fi
+    if [[ "${proc:-}" == "1" ]]; then
+        [[ -s "WTF.patched" ]] || error "WTF.patched missing for S5L8900, rebuild" && exit
+    fi
+    # ==================== pwn + 发送 iBSS/iBEC + 等待 Recovery ====================
+    if [[ "$is_kdfu" == "1" ]]; then
+        # ---------- kDFU：已 pwn，跳过 DFU 等待和 pwn，直接发 iBEC ----------
+        check_kdfu
+        log "Continue to boot (kDFU)..."
+
+        log "Sending iBEC..."
+        "$BIN/irecovery" -f iBEC
+        sleep 3
+
+        log "Waiting for Recovery mode (up to 300s)..."
+        n=300; tick=0
+        until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
+            sleep 1; n=$((n-1)); tick=$((tick+1))
+            (( tick % 30 == 0 )) && log "still waiting... ${tick}s, ${n}s remaining"
+            [[ $n -le 0 ]] && error "Timeout: kDFU didn't enter Recovery (${tick}s)"
+        done
+        log "Recovery reached after ${tick}s"
+    else
+        # ---------- 等 DFU ----------
+        log "Waiting for DFU mode device (60s timeout, Ctrl+C to abort)..."
+        n=60
+        until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: DFU"; do
+            sleep 1
+            [[ $((--n)) -le 0 ]] && error "Timeout waiting for DFU. Put device into DFU mode."
+        done
+
+        if [[ "$device" == "iPad1,1" && "$build" != 9* ]]; then
+            # ---------- A：iPad1,1 iOS 3.2/4.x，pwnediBSS.dfu 自带 pwn ----------
+            log "iPad1,1 non-iOS-5 (build=$build): sending pwnediBSS.dfu + iBEC"
+            [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu missing, rebuild with patch_ibss"
+            "$BIN/irecovery" -f pwnediBSS.dfu
+            sleep 1
+
+            log "Sending iBEC..."
+            "$BIN/irecovery" -f iBEC
+            sleep 1
+
+            log "Waiting for Recovery mode (up to 300s)..."
+            n=300; tick=0
+            until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
+                sleep 1; n=$((n-1)); tick=$((tick+1))
+                (( tick % 30 == 0 )) && log "still waiting... ${tick}s, ${n}s remaining"
+                [[ $n -le 0 ]] && error "Timeout: iPad1,1 didn't enter Recovery (${tick}s)"
+            done
+            log "Recovery reached after ${tick}s"
+        else
+            # ---------- B/C：通用 pwn 流程 ----------
+            if [[ "$proc" == "4" ]] || [[ "$proc" == "6" ]]; then
+                # A4 / A6：需要 pwn
+                if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
+                    log "Device already pwned, skipping pwn tool."
+                elif [[ "$device" == "iPod2,1" ]]; then
+                    log "Pwning iPod2,1 via primepwn (steaks4uce)... may retry a few times"
+                    pwn_ok=0
+                    for attempt in 1 2 3; do
+                        log "primepwn attempt $attempt/3"
+                        "$BIN/primepwn" < /dev/null || true
+                        sleep 1
+                        if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
+                            pwn_ok=1
+                            break
+                        fi
+                    done
+                    [[ $pwn_ok -ne 1 ]] && error "primepwn failed after 3 attempts. Ensure device is in DFU mode."
+                    log "iPod2,1 pwned via primepwn."
+                else
+                    log "Pwning device (32-bit limera1n)... This may take a second"
+                    set +e
+                    if [[ "$ARCH" == "arm64" ]]; then
+                        "$BIN/ipwnder" -p
+                    else
+                        "$BIN/ipwnder32" -p
+                    fi
+                    PWNDER_RC=$?
+                    set -e
+                    if [[ $PWNDER_RC -ne 0 ]]; then
+                        warn "Pwn tool exited with code $PWNDER_RC (likely exit-phase crash; verifying PWND state...)"
+                    fi
+
+                    log "Verifying pwned DFU state (up to 10s)..."
+                    pwn_ok=0
+                    for verify_i in 1 2 3 4 5 6 7 8 9 10; do
+                        sleep 1
+                        if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
+                            pwn_ok=1
+                            log "PWND confirmed after ${verify_i}s."
+                            break
+                        fi
+                    done
+
+                    if [[ $pwn_ok -ne 1 ]]; then
+                        if [[ $PWNDER_RC -eq 0 ]] && \
+                           "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: DFU"; then
+                            warn "Pwn tool rc=0, device in DFU, but no PWND marker after 10s."
+                            warn "Proceeding anyway (likely USB re-enumeration race)."
+                        else
+                            log "=== Device state at failure ==="
+                            "$BIN/irecovery" -q 2>&1 || true
+                            error "Device not in pwned DFU after pwn attempt. Re-enter DFU and retry."
+                        fi
+                    fi
+                fi
+                log "Sending iBSS..."
+                "$BIN/irecovery" -f iBSS
+                sleep 2
+            elif [[ "$proc" == "5" ]]; then
+                # A5/A5X：不支持 pwnDFU，只能 kDFU
+                warn "A5/A5X pwnDFU is not supported. Enter kDFU mode and use --kdfu instead."
+                exit 1
+            else
+                # proc=1（S5L8900）：先 Pwnage 2.0 进 pwned WTF，再发 iBSS
+                log "S5L8900: sending patched WTF (Pwnage 2.0)..."
+                [[ -s "WTF.patched" ]] || error "WTF.patched missing, rebuild"
+                "$BIN/irecovery" -f "WTF.patched" || error "irecovery -f WTF.patched failed"
+
+                log "Waiting for pwned WTF (SRTG, up to 30s)..."
+                local srtg="" n_wtf=30
+                while (( n_wtf > 0 )); do
+                    srtg=$("$BIN/irecovery" -q 2>/dev/null | awk -F': ' '/^SRTG/ {print $2; exit}')
+                    if [[ -n "$srtg" && "$srtg" == iBoot-* ]]; then
+                        break
+                    fi
+                    sleep 1
+                    n_wtf=$((n_wtf - 1))
+                done
+
+                if [[ -z "$srtg" || "$srtg" != iBoot-* ]]; then
+                    error "S5L8900 not pwned (SRTG=${srtg:-<none>})"
+                    error "Try a USB-A port or USB-C to USB-A dongle; S5L8900 is picky about USB controllers"
+                    exit 1
+                fi
+                log "S5L8900 pwned (SRTG=$srtg)"
+
+                log "Sending iBSS..."
+                "$BIN/irecovery" -f iBSS
+                sleep 2
+            fi
+
+            # ---------- 发 iBEC / 等 Recovery ----------
+            if [[ "$build" == 7* || "$build" == 8* ]] && [[ "$device" != iPad* ]]; then
+                # 非 iPad iOS 3/4：跳过 iBEC
+                log "Non-iPad iOS 3/4: skipping iBEC, waiting for Recovery..."
+                n=90; tick=0
+                until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
+                    sleep 1; n=$((n-1)); tick=$((tick+1))
+                    (( tick % 10 == 0 )) && log "still waiting... ${tick}s"
+                    if [[ $n -le 0 ]]; then
+                        log "=== TIMEOUT: device did not enter Recovery after ${tick}s ==="
+                        log "=== Device state (irecovery -q) ==="
+                        "$BIN/irecovery" -q 2>&1 || echo "(irecovery returned non-zero — device may be unresponsive)"
+                        error "Non-iPad iOS 3/4 did not enter Recovery. See state dump above."
+                    fi
+                done
+                log "Recovery reached after ${tick}s"
+            else
+                log "Sending iBEC..."
+                "$BIN/irecovery" -f iBEC
+                sleep 3
+
+                log "Waiting for Recovery mode (up to 300s)..."
+                n=300; tick=0
+                until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
+                    sleep 1; n=$((n-1)); tick=$((tick+1))
+                    (( tick % 30 == 0 )) && log "still waiting... ${tick}s, ${n}s remaining"
+                    [[ $n -le 0 ]] && error "Timeout: didn't enter Recovery after iBEC (${tick}s)"
+                done
+                log "Recovery reached after ${tick}s"
+            fi
+        fi
+    fi
+
+    if [[ "$iboot_only" = '0' ]]; then
+        log "Sending Ramdisk..."
+        "$BIN/irecovery" -f ramdisk.dmg
+        log "Running ramdisk (with ramdisk-delay sync)"
+        "$BIN/irecovery" -c "getenv ramdisk-delay" || warn "getenv ramdisk-delay failed (continuing)"
+        sleep 1
+        "$BIN/irecovery" -c "ramdisk"
+        sleep 1
+
+        log "Sending DeviceTree..."
+        "$BIN/irecovery" -f DeviceTree.dec
+        log "Running devicetree"
+        "$BIN/irecovery" -c "devicetree"
+        sleep 1
+
+        log "Sending KernelCache..."
+        "$BIN/irecovery" -f kernelcache.dec
+        sleep 1
+
+        log "Executing bootx..."
+        if ! "$BIN/irecovery" -c "bootx"; then
+            error "bootx command failed at irecovery level"
+        fi
+        log "bootx sent. Waiting 5s for kernel handoff..."
+        sleep 5
+        log "bootx complete. Check device screen."
+        log "- If black screen with verbose text → kernel is running"
+        log "- If white screen → kernel stuck before verbose init"
+        log "- If nothing changes → try 'nc -zv 192.168.0.1 22' after 30s"
+    else
+        log "Successfully loaded iBoot components."
+    fi
+}
+# ==================== 主逻辑控制 ====================
+
+if [[ "$action" == "boot" ]]; then
+    # 只引导
+    cd "$WORK" || error "Cannot enter $WORK directory. Please build first!"
+    load_ramdisk
+else
+    # 制作模式
+    if [[ -s "$WORK/ramdisk.dmg" && "$force_build" != "1" ]]; then
+        log "Found cached ramdisk: $WORK"
+        log "Skipping ramdisk creation"
+    else
+        build_ramdisk
+    fi
+
+    if [[ "$build_only" == "1" ]]; then
+        log "Found created ramdisk, please add '--boot-after-create' to remake ramdisk."
+        exit 0
+    fi
+
+    log "Proceeding to load ramdisk..."
+    cd "$WORK"
+    load_ramdisk
+fi
