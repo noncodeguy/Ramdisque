@@ -1,4 +1,5 @@
 # Ramdisque
+<<<<<<< HEAD
 -------
 A GUI-based ramdisk tool that supports all BootROM-vulnerable devices.
 Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
@@ -52,3 +53,6 @@ Pa7r0n (Official_I_C_H) — usbliter8 ramdisk (Please support him on Telegram: t
 Leeksov — python arm64e patchers
 xerub, tihmstar, AldazActivation …. — binaries
 …and a bunch of people that maybe I didn’t mention. sry
+=======
+SSHRD, GUI-ed. Supports all BootROM-vulnerable devices. (yes I mean A12/A13 is on the list)
+>>>>>>> e380a835d712a5941a565da103b7c1194e9dad48
