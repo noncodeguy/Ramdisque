@@ -43,7 +43,7 @@ error() { echo "${color_R}[ERROR] ${*:-}${color_N}"; }
 # ===== 参数与默认值 =====
 action="build"
 device=""; SELECTION=""; DIRECT_URL=""; IM4M_OVERRIDE=""
-is_kdfu=0; build_only=1; force_build=0; iboot_only=0;
+build_only=1; force_build=0; iboot_only=0;
 LIVE_DATA=0; WITH_FW=-1; USE_IBSS=0; DRY_RUN=0; LIST_ONLY=0; INTERACTIVE=0
 KERNEL_MODE="patched"; KPF_SET="auto"; SEP=-1; USE_LOGO=0
 LOGO_HOLD_SECS="${LOGO_HOLD_SECS:-3}"
@@ -54,22 +54,15 @@ BOOTARGS="${BOOTARGS:-rd=md0 -v debug=0x14e serial=3 wdt=-1 keepsyms=1}"
 
 usage() {
     cat <<'EOF'
-usage: ./sshrd64e.sh <command> [args]
+usage: ./sshrd64e.sh <version> [options]
+       ./sshrd64e.sh boot [<version>] [options]
 
 commands:
   <version>           Build ramdisk for the connected device at <version>
                       (e.g. ./sshrd64e.sh 18.7.12)
-                      If <version> is omitted and device is in Normal mode,
-                      version is auto-detected via ideviceinfo.
-  boot [<version>]    Boot existing bootchain (requires pwned DFU)
-                      If <version> is omitted and ECID has only one bootchain,
-                      it is auto-selected. Multiple bootchains require <version>.
-  reco                Enter Recovery mode (Normal → Recovery, DFU → Recovery)
-  dfu                 Enter DFU mode (guided; A12/A13 button combo)
-  build               Alias for <version> (default action)
-  --list              List available firmwares for connected device
-  -d DEVICE           Override ProductType (e.g. iPhone11,8)
-  -b BUILD            Override build id (e.g. 22H390)
+  boot                Boot existing bootchain (requires pwned DFU)
+
+options:
   --url URL           Direct IPSW URL
   --im4m PATH         Override IM4M ticket
   --kernel stock|patched
@@ -77,9 +70,8 @@ commands:
   --with-fw / --no-fw
   --use-ibss / --live-data / --dry-run
   --logo / --no-logo / --sep / --no-sep
-  --build-only        Build only, skip auto-boot even in pwned DFU
+  --boot              Auto boot after successful build
   --force             Rebuild even if cached bootchain exists
-  --kdfu              Skip DFU wait; assume already in kDFU
   --iboot-only        Fetch iBoot components (iBSS, iBEC) and send them only, serves for DFU erase 
   --proxy             Set GitHub proxy to gh-proxy.org (Accelerates request speed in China)
 EOF
@@ -96,12 +88,6 @@ fi
 while [[ "$#" -gt 0 ]]; do
     case "$1" in
         boot) action="boot" ;;
-        build) action="build" ;;
-        reco|recovery) action="reco" ;;
-        dfu) action="dfu" ;;
-        -d) device="$2"; shift ;;
-        -i|--version) SELECTION="$2"; shift ;;
-        -b|--build)   SELECTION="$2"; shift ;;
         --url) DIRECT_URL="$2"; shift ;;
         --im4m) IM4M_OVERRIDE="$2"; shift ;;
         --kernel) KERNEL_MODE="$2"; shift ;;
@@ -116,11 +102,10 @@ while [[ "$#" -gt 0 ]]; do
         --no-logo) USE_LOGO=0 ;;
         --sep)     SEP=1 ;;
         --no-sep)  SEP=0 ;;
-        --getit-booted) build_only=0 ;;
-        --force-build)   force_build=1 ;;
-        --kdfu)    is_kdfu=1 ;;
+        --boot)    build_only=0 ;;
+        --force)   force_build=1 ;;
         --iboot-only) iboot_only=1 ;;
-        --proxy) use_proxy=1 ;;
+        --proxy)   use_proxy=1 ;;
         -h|--help) usage; exit 0 ;;
         -*) error "unknown option: $1" >&2; usage >&2; exit 64 ;;
         *)
@@ -381,96 +366,6 @@ nr_logo_mark_for_panel() {
     # even
     mark=$((mark - mark % 2))
     log "$mark"
-}
-
-# ===== reco / dfu 辅助函数 =====
-do_reco() {
-    # 正常模式：ideviceenterrecovery
-    if "$NR_TOOLS/ideviceinfo" -k ProductType >/dev/null 2>&1; then
-        local udid
-        udid=$("$NR_TOOLS/ideviceinfo" -k UniqueDeviceID 2>/dev/null)
-        if [[ -z "$udid" ]]; then
-            error "Cannot read UDID; ensure device is trusted (accept the prompt on device)"
-            return 1
-        fi
-        if [[ ! -x "$NR_TOOLS/ideviceenterrecovery" ]]; then
-            error "ideviceenterrecovery not found in $NR_TOOLS"
-            error "Install libimobiledevice or copy the binary from Homebrew:"
-            error "  cp \$(which ideviceenterrecovery) $NR_TOOLS/"
-            return 1
-        fi
-        log "Sending recovery command to $udid..."
-        "$NR_TOOLS/ideviceenterrecovery" "$udid"
-        log "Device should be entering Recovery mode"
-        return 0
-    fi
-
-    local mode
-    mode="$(irecv_mode)"
-    if [[ "$mode" == "Recovery" ]]; then
-        log "Device is already in Recovery mode"
-        return 0
-    fi
-    if [[ "$mode" == "DFU" ]]; then
-        log "Device in DFU; sending 'recovery' command via irecovery..."
-        "$IRECOVERY" -c "recovery" || { error "irecovery -c recovery failed"; return 1; }
-        sleep 3
-        if [[ "$(irecv_mode)" == "Recovery" ]]; then
-            log "Device entered Recovery"
-        else
-            warn "Command sent but device didn't report Recovery yet"
-        fi
-        return 0
-    fi
-
-    error "Cannot determine device state; connect in Normal or DFU mode"
-    return 1
-}
-
-do_dfu() {
-    local mode
-    mode="$(irecv_mode)"
-
-    if [[ "$mode" == "DFU" ]]; then
-        local pwnd
-        pwnd=$("$IRECOVERY" -q 2>/dev/null | awk -F': ' '/^PWND:/ {print $2}')
-        if [[ "$pwnd" == "usbliter8" ]]; then
-            log "Device is already in pwned DFU (usbliter8)"
-        else
-            log "Device is in plain DFU (not pwned); run usbliter8 to pwn"
-        fi
-        return 0
-    fi
-
-    if [[ "$mode" == "Recovery" ]]; then
-        log "Device is in Recovery. To enter DFU on A12/A13:"
-        log "  1. Hold Side (Power) + Volume Down for 5s"
-        log "  2. Release Side, keep holding Volume Down for 10s"
-        log ""
-        log "Waiting for DFU (up to 60s)..."
-    else
-        log "Enter DFU on A12/A13:"
-        log "  1. Connect device to Mac"
-        log "  2. Quick-press Volume Up, quick-press Volume Down"
-        log "  3. Hold Side (Power) until screen goes black"
-        log "  4. Immediately hold Volume Down, release Side, keep holding Volume Down for 5s"
-        log "  5. Release Volume Down"
-        log ""
-        log "Waiting for DFU (up to 60s)..."
-    fi
-
-    local n=60
-    while (( n > 0 )); do
-        if [[ "$(irecv_mode)" == "DFU" ]]; then
-            log "DFU reached"
-            return 0
-        fi
-        sleep 1
-        n=$((n - 1))
-    done
-
-    error "Timeout: device did not enter DFU within 60s"
-    return 1
 }
 
 # ===== 通用函数 =====
@@ -817,16 +712,6 @@ for tool in "$IRECOVERY" "$PZB" "$IMG4" "$GTAR" "$TC" "$JQ" curl ipsw python3.11
     fi
 done
 [[ -x "$USBLITER8_BOOT" ]] || { log "missing $USBLITER8_BOOT" >&2; exit 1; }
-
-# ===== reco / dfu 早期拦截（不走 pwned DFU 检查）=====
-if [[ "$action" == "reco" ]]; then
-    do_reco || exit 1
-    exit 0
-fi
-if [[ "$action" == "dfu" ]]; then
-    do_dfu || exit 1
-    exit 0
-fi
 
 MODE="" PRODUCT="" MODEL="" CPID="" CHIP="" PWND="" VERSION="" BUILD=""
 

@@ -272,23 +272,89 @@ assign_and_run() {
     fi
 }
 
-action="${1:-}"
-if [[ -z "$action" ]]; then
-    exit 1
-fi
-shift
+# ===== 智能参数解析 =====
+action=""
+version=""
+is_kdfu=0
+extra_args=()
 
-if [[ "$action" == 'make' ]]; then
+# 拷贝参数数组，方便按索引解析
+args=("$@")
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+    arg="${args[$i]}"
+    case "$arg" in
+        --version)
+            if [[ $((i+1)) -lt ${#args[@]} ]]; then
+                version="${args[$((i+1))]}"
+                i=$((i+2))
+            else
+                error "--version requires a value"
+                exit 1
+            fi
+            ;;
+        --kdfu)
+            is_kdfu=1
+            i=$((i+1))
+            ;;
+        boot|make-force|make|dfu|clear|liter8check|kdfucheck|exitrec|erasedfu)
+            if [[ -z "$action" ]]; then
+                action="$arg"
+            else
+                extra_args+=("$arg")
+            fi
+            i=$((i+1))
+            ;;
+        *)
+            extra_args+=("$arg")
+            i=$((i+1))
+            ;;
+    esac
+done
+
+# 如果没有指定 action，默认执行 make
+if [[ -z "$action" ]]; then
+    action="make"
+fi
+
+if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]; then
     assign_and_run
-    exec "$iarch" "$@"
-elif [[ "$action" == 'boot' ]]; then
-    assign_and_run
-    exec "$iarch" boot "$@"
-elif [[ "$action" == 'make-force' ]]; then
-    assign_and_run
-    echo "Are you sure you want to recreate ramdisk? Click [Exit Task] if not, waiting 5s"
-    sleep 5
-    exec "$iarch" --force-build "$@"
+    
+    # ===== 构建最终传给 iarch 的参数列表 =====
+    exec_args=()
+    
+    # 1. 如果动作是 boot，把它放在第一个参数
+    if [[ "$action" == 'boot' ]]; then
+        exec_args+=("boot")
+    fi
+    
+    # 2. 把版本号紧跟在后面
+    if [[ -n "$version" ]]; then
+        exec_args+=("$version")
+    fi
+    
+    # 3. 如果是 make-force，自动加上 --force-build
+    if [[ "$action" == 'make-force' ]]; then
+        exec_args+=("--force")
+    fi
+    
+    # 4. 只有 iarch 是 sshrd32 时，才传递 --kdfu
+    if [[ "$is_kdfu" == 1 && "$iarch" == *"sshrd32"* ]]; then
+        exec_args+=("--kdfu")
+    fi
+    
+    # 5. 最后附加所有其他透传参数（如 --proxy 等）
+    exec_args+=("${extra_args[@]}")
+    
+    # make-force 特有的提示
+    if [[ "$action" == 'make-force' ]]; then
+        echo "Are you sure you want to recreate ramdisk? Click [Exit Task] if not, waiting 5s"
+        sleep 5
+    fi
+    
+    # 执行最终的指令
+    exec "$iarch" "${exec_args[@]}"
+
 elif [[ "$action" == "dfu" ]]; then
     gotorec
     gotodfu
@@ -322,7 +388,7 @@ elif [[ "$action" == "kdfucheck" ]]; then
         log "No SRTG detected, already pwned iBSS, Successfully entered kDFU mode, continuing..."
         exit 0
     else
-        log "Please open ReadThisBeforeDoingAnythingStupid.md and read problem 0 in Troubleshooting section, then enter kDFU mode."
+        log "Please open [how to use this thing] and read problem 0 in Troubleshooting section, then enter kDFU mode."
         sleep 2
         error "Didn't find kDFU device"
         exit 1

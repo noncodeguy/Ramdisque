@@ -7,12 +7,14 @@ cd "$SCRIPT_DIR" || exit 1
 force_build=0
 iboot_only=0
 use_proxy=0
+build_only=0
 _remaining=()
 for _arg in "$@"; do
     case "$_arg" in
         --force) force_build=1 ;;
         --iboot-only) iboot_only=1 ;;
         --proxy) use_proxy=1 ;;
+        --boot) build_only=0 ;;
         *) _remaining+=("$_arg") ;;
     esac
 done
@@ -763,134 +765,71 @@ elif [ "$1" = 'backup-activation' ]; then
     if ! "${SSH_CMD[@]}" "test -e /mnt2/tmp"; then
         "${SSH_CMD[@]}" "/usr/bin/mount_filesystems || true"
     fi
-    ramdisk_version=$("${SSH_CMD[@]}" "sw_vers -productVersion")
+    ramdisk_version=$("${SSH_CMD[@]}" "sw_vers -productVersion" | tr -d '\r')
     ramdisk_major=${ramdisk_version%%.*}
-    if [ "$ramdisk_major" -ge 15 ]; then
-        serial_number=$("${SSH_CMD[@]}" "/mnt1/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
-    else
-        serial_number=$("${SSH_CMD[@]}" "/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
-    fi
-    if [ -s userdata/activation_records/$serial_number/*_record.plist ] || [ -s userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist ] || [ -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
-        echo_warn "Activation files exist, proceeding will overwrite previous files"
-        sleep 20
-    fi
-    mkdir -p userdata/activation_records/$serial_number
-    if "${SSH_CMD[@]}" "test -f /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"; then
-        "${SCP_CMD[@]}" "root@127.0.0.1:/mnt2/containers/Data/System/*/Library/activation_records/*_record.plist" userdata/activation_records/$serial_number > /dev/null 2>&1 || true    # Generally activation_record.plist, sometimes pod_record.plist
-    else
-        echo_error "activation_record.plist does not exist on device"
-    fi
-    if "${SSH_CMD[@]}" "test -f /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"; then
-        "${SCP_CMD[@]}" root@127.0.0.1:/mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist userdata/activation_records/$serial_number || true
-    else
-        echo_error "com.apple.commcenter.device_specific_nobackup.plist does not exist on device"
-    fi
-    if "${SSH_CMD[@]}" "test -f /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"; then
-        "${SCP_CMD[@]}" root@127.0.0.1:/mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv userdata/activation_records/$serial_number || true
-        if [ ! -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
-            echo_error "IC-Info.sisv is currently undownloadable, delete /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv, reboot to lock screen, this will generate a downloadable IC-Info.sisv, boot SSH ramdisk and try again"
+    ramdisk_minor=$(echo "$ramdisk_version" | cut -d. -f2)
+    if [[ "$ramdisk_major" -gt 10 ]] || [[ "$ramdisk_major" -eq 10 && "$ramdisk_minor" -ge 3 ]]; then
+        if [ "$ramdisk_major" -ge 15 ]; then
+            serial_number=$("${SSH_CMD[@]}" "/mnt1/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
         else
-            :
+            serial_number=$("${SSH_CMD[@]}" "/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
         fi
-    else
-        echo_error "IC-Info.sisv does not exist on device"
-    fi
-    if [ -s userdata/activation_records/$serial_number/*_record.plist ] && [ -s userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist ] && [ -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
-        echo_text "Activation files saved to userdata/activation_records/$serial_number"
-    else
-        echo_error "Failed to save one or more activation files, if caused by undownloadable IC-Info.sisv, follow the instruction above, otherwise make sure device is activated properly"
-    fi
-    
-    # Obtain previous phone number from com.apple.commcenter.plist, requires plistutil installed on Linux
-    "${SCP_CMD[@]}" root@127.0.0.1:/mnt2/wireless/Library/Preferences/com.apple.commcenter.plist . > /dev/null 2>&1 || true
-    if [ "$(uname)" = 'Darwin' ]; then
-        /usr/bin/plutil -convert xml1 com.apple.commcenter.plist > /dev/null 2>&1 || true
-    else
-        plistutil -i com.apple.commcenter.plist -o com.apple.commcenter.plist > /dev/null 2>&1 || true
-    fi
-    cdma_network_phone_number=$(grep -A1 '<key>CDMANetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-    network_phone_number=$(grep -A1 '<key>NetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-    phone_number=$(grep -A1 '<key>PhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-    sim_phone_number=$(grep -A1 '<key>SIMPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
-    rm -f com.apple.commcenter.plist
-    if [ -n "$cdma_network_phone_number" ] || [ -n "$network_phone_number" ] || [ -n "$phone_number" ] || [ -n "$sim_phone_number" ]; then
-        echo_text "Possible Phone Number(s): "+$phone_number" "$network_phone_number" "$sim_phone_number" "$cdma_network_phone_number""
-    fi
-    
-    killall iproxy > /dev/null 2>&1 || true
-    if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
-    fi
-    exit
-elif [ "$1" = 'restore-activation' ]; then
-    if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
-        sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
-        sleep .1
-    fi
-    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
-    if ! "${SSH_CMD[@]}" "test -e /mnt2/tmp"; then
-        "${SSH_CMD[@]}" "/usr/bin/mount_filesystems || true"
-    fi
-    ramdisk_version=$("${SSH_CMD[@]}" "sw_vers -productVersion")
-    ramdisk_major=${ramdisk_version%%.*}
-    if [ "$ramdisk_major" -ge 15 ]; then
-        serial_number=$("${SSH_CMD[@]}" "/mnt1/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
-    else
-        serial_number=$("${SSH_CMD[@]}" "/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
-    fi
-    if [ ! -e userdata/activation_records/$serial_number ]; then
-        echo_error "Activation files not found"
+        if [ -s userdata/activation_records/$serial_number/*_record.plist ] || [ -s userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist ] || [ -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
+            echo_warn "Activation files exist, proceeding will overwrite previous files"
+            sleep 10
+        fi
+        mkdir -p userdata/activation_records/$serial_number
+        if "${SSH_CMD[@]}" "test -f /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"; then
+            "${SCP_CMD[@]}" "root@127.0.0.1:/mnt2/containers/Data/System/*/Library/activation_records/*_record.plist" userdata/activation_records/$serial_number > /dev/null 2>&1 || true    # Generally activation_record.plist, sometimes pod_record.plist
+        else
+            echo_error "activation_record.plist does not exist on device"
+        fi
+        if "${SSH_CMD[@]}" "test -f /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"; then
+            "${SCP_CMD[@]}" root@127.0.0.1:/mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist userdata/activation_records/$serial_number || true
+        else
+            echo_error "com.apple.commcenter.device_specific_nobackup.plist does not exist on device"
+        fi
+        if "${SSH_CMD[@]}" "test -f /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"; then
+            "${SCP_CMD[@]}" root@127.0.0.1:/mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv userdata/activation_records/$serial_number || true
+            if [ ! -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
+                echo_error "IC-Info.sisv is currently undownloadable, delete /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv, reboot to lock screen, this will generate a downloadable IC-Info.sisv, boot SSH ramdisk and try again"
+            else
+                :
+            fi
+        else
+            echo_error "IC-Info.sisv does not exist on device"
+        fi
+        if [ -s userdata/activation_records/$serial_number/*_record.plist ] && [ -s userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist ] && [ -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
+            echo_text "Activation files saved to userdata/activation_records/$serial_number"
+        else
+            echo_error "Failed to save one or more activation files, if caused by undownloadable IC-Info.sisv, follow the instruction above, otherwise make sure device is activated properly"
+        fi
+        
+        # Obtain previous phone number from com.apple.commcenter.plist, requires plistutil installed on Linux
+        "${SCP_CMD[@]}" root@127.0.0.1:/mnt2/wireless/Library/Preferences/com.apple.commcenter.plist . > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Darwin' ]; then
+            /usr/bin/plutil -convert xml1 com.apple.commcenter.plist > /dev/null 2>&1 || true
+        else
+            plistutil -i com.apple.commcenter.plist -o com.apple.commcenter.plist > /dev/null 2>&1 || true
+        fi
+        cdma_network_phone_number=$(grep -A1 '<key>CDMANetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
+        network_phone_number=$(grep -A1 '<key>NetworkPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
+        phone_number=$(grep -A1 '<key>PhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
+        sim_phone_number=$(grep -A1 '<key>SIMPhoneNumber</key>' com.apple.commcenter.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
+        rm -f com.apple.commcenter.plist
+        if [ -n "$cdma_network_phone_number" ] || [ -n "$network_phone_number" ] || [ -n "$phone_number" ] || [ -n "$sim_phone_number" ]; then
+            echo_text "Possible Phone Number(s): "+$phone_number" "$network_phone_number" "$sim_phone_number" "$cdma_network_phone_number""
+        fi
+        
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
             sudo killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
-    fi
-    if [ ! -s userdata/activation_records/$serial_number/*_record.plist ]; then
-        echo_error "activation_record.plist not found"
     else
-        "${SCP_CMD[@]}" userdata/activation_records/$serial_number/*_record.plist root@127.0.0.1:/mnt2/tmp
-        "${SSH_CMD[@]}" "cd /mnt2/containers/Data/System/*/Library/internal; mkdir -p ../activation_records"
-        "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/*_record.plist /mnt2/containers/Data/System/*/Library/activation_records"
-        "${SSH_CMD[@]}" "chmod 666 /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"
-        "${SSH_CMD[@]}" "/usr/sbin/chown mobile:nobody /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"
+        echo_text "Detected disk is HFS+ filesystem..."
+        set -- backup-activation-hfs "$@" 
     fi
-    if [ ! -s userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist ]; then
-        echo_error "com.apple.commcenter.device_specific_nobackup.plist not found"
-    else
-        "${SCP_CMD[@]}" userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist root@127.0.0.1:/mnt2/tmp
-        "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/com.apple.commcenter.device_specific_nobackup.plist /mnt2/wireless/Library/Preferences"
-        "${SSH_CMD[@]}" "chmod 600 /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"
-        "${SSH_CMD[@]}" "/usr/sbin/chown _wireless:_wireless /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"
-    fi
-    if [ ! -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
-        echo_error "IC-Info.sisv not found"
-    else
-        "${SCP_CMD[@]}" userdata/activation_records/$serial_number/IC-Info.sisv root@127.0.0.1:/mnt2/tmp
-        "${SSH_CMD[@]}" "mkdir -p /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes"
-        "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/IC-Info.sisv /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes || true"
-        if "${SSH_CMD[@]}" "test -f /mnt2/tmp/IC-Info.sisv"; then
-            "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/IC-Info.sisv /mnt2/mobile/Media/Downloads; mv -vf /mnt2/mobile/Media/Downloads/IC-Info.sisv /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes"    # For iOS 17+
-        fi
-        "${SSH_CMD[@]}" "chmod 664 /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"
-        "${SSH_CMD[@]}" "/usr/sbin/chown mobile:mobile /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"
-    fi
-    if "${SSH_CMD[@]}" "test -f /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist" && "${SSH_CMD[@]}" "test -f /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist" && "${SSH_CMD[@]}" "test -f /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"; then
-        echo_text "Activation files restored to device"
-    else
-        echo_error "Failed to restore one or more activation files, please check userdata/activation_records/$serial_number folder and these paths on device:"
-        echo_code "/mnt2/containers/Data/System/*/Library/activation_records/activation_record.plist (or pod_record.plist)"
-        echo_code "/mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"
-        echo_code "/mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"
-    fi
-    killall iproxy > /dev/null 2>&1 || true
-    if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
-    fi
-    exit
 elif [ "$1" = 'backup-activation-hfs' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
@@ -1066,6 +1005,83 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         fi
         exit
     fi
+elif [ "$1" = 'restore-activation' ]; then
+    ramdisk_version=$("${SSH_CMD[@]}" "sw_vers -productVersion" | tr -d '\r')
+    ramdisk_major=${ramdisk_version%%.*}
+    ramdisk_minor=$(echo "$ramdisk_version" | cut -d. -f2)
+    if [[ "$ramdisk_major" -gt 10 ]] || [[ "$ramdisk_major" -eq 10 && "$ramdisk_minor" -ge 3 ]]; then
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+            sleep .1
+            sudo usbmuxd -pf > /dev/null 2>&1 &
+            sleep .1
+        fi
+        "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
+        if ! "${SSH_CMD[@]}" "test -e /mnt2/tmp"; then
+            "${SSH_CMD[@]}" "/usr/bin/mount_filesystems || true"
+        fi
+        ramdisk_version=$("${SSH_CMD[@]}" "sw_vers -productVersion")
+        ramdisk_major=${ramdisk_version%%.*}
+        if [ "$ramdisk_major" -ge 15 ]; then
+            serial_number=$("${SSH_CMD[@]}" "/mnt1/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
+        else
+            serial_number=$("${SSH_CMD[@]}" "/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
+        fi
+        if [ ! -e userdata/activation_records/$serial_number ]; then
+            echo_error "Activation files not found"
+            killall iproxy > /dev/null 2>&1 || true
+            if [ "$(uname)" = 'Linux' ]; then
+                sudo killall usbmuxd > /dev/null 2>&1 || true
+            fi
+            exit
+        fi
+        if [ ! -s userdata/activation_records/$serial_number/*_record.plist ]; then
+            echo_error "activation_record.plist not found"
+        else
+            "${SCP_CMD[@]}" userdata/activation_records/$serial_number/*_record.plist root@127.0.0.1:/mnt2/tmp
+            "${SSH_CMD[@]}" "cd /mnt2/containers/Data/System/*/Library/internal; mkdir -p ../activation_records"
+            "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/*_record.plist /mnt2/containers/Data/System/*/Library/activation_records"
+            "${SSH_CMD[@]}" "chmod 666 /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"
+            "${SSH_CMD[@]}" "/usr/sbin/chown mobile:nobody /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"
+        fi
+        if [ ! -s userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist ]; then
+            echo_error "com.apple.commcenter.device_specific_nobackup.plist not found"
+        else
+            "${SCP_CMD[@]}" userdata/activation_records/$serial_number/com.apple.commcenter.device_specific_nobackup.plist root@127.0.0.1:/mnt2/tmp
+            "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/com.apple.commcenter.device_specific_nobackup.plist /mnt2/wireless/Library/Preferences"
+            "${SSH_CMD[@]}" "chmod 600 /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"
+            "${SSH_CMD[@]}" "/usr/sbin/chown _wireless:_wireless /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"
+        fi
+        if [ ! -s userdata/activation_records/$serial_number/IC-Info.sisv ]; then
+            echo_error "IC-Info.sisv not found"
+        else
+            "${SCP_CMD[@]}" userdata/activation_records/$serial_number/IC-Info.sisv root@127.0.0.1:/mnt2/tmp
+            "${SSH_CMD[@]}" "mkdir -p /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes"
+            "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/IC-Info.sisv /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes || true"
+            if "${SSH_CMD[@]}" "test -f /mnt2/tmp/IC-Info.sisv"; then
+                "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/IC-Info.sisv /mnt2/mobile/Media/Downloads; mv -vf /mnt2/mobile/Media/Downloads/IC-Info.sisv /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes"    # For iOS 17+
+            fi
+            "${SSH_CMD[@]}" "chmod 664 /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"
+            "${SSH_CMD[@]}" "/usr/sbin/chown mobile:mobile /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"
+        fi
+        if "${SSH_CMD[@]}" "test -f /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist" && "${SSH_CMD[@]}" "test -f /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist" && "${SSH_CMD[@]}" "test -f /mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"; then
+            echo_text "Activation files restored to device"
+        else
+            echo_error "Failed to restore one or more activation files, please check userdata/activation_records/$serial_number folder and these paths on device:"
+            echo_code "/mnt2/containers/Data/System/*/Library/activation_records/activation_record.plist (or pod_record.plist)"
+            echo_code "/mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"
+            echo_code "/mnt2/mobile/Library/FairPlay/iTunes_Control/iTunes/IC-Info.sisv"
+        fi
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit
+    else
+        echo_text "Detected HFS+ filesystem (iOS $ramdisk_version)..."
+        set -- backup-activation-hfs "$@" 
+    fi
 elif [ "$1" = 'restore-activation-hfs' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
@@ -1143,8 +1159,9 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
             sudo killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
-# On 9.3.x activation_record.plist won't be recognized, to hacktivate device, add key a6vjPkzcRjrsXmniFsm0dg in CacheExtra item in com.apple.MobileGestalt.plist
     elif [ "$device_major" -eq 9 ] && [ "$device_minor" -eq 3 ]; then
+        echo_warn "On 9.3.x activation_record.plist won't be recognized, to hacktivate device, add key a6vjPkzcRjrsXmniFsm0dg in CacheExtra item in com.apple.MobileGestalt.plist"
+        sleep 3
         "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/mobile/Media/*_record.plist"; then
             "${SSH_CMD[@]}" "cd /mnt2/containers/Data/System/*/Library/internal; mkdir -p ../activation_records"
@@ -1492,7 +1509,7 @@ elif [ "$1" = 'reset' ]; then
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     "${SSH_CMD[@]}" "/usr/sbin/nvram oblit-inprogress=5"
     echo_text "Device should show a progress bar and erase all data after rebooting"
-    echo_text "If running this command by mistake, SSH into device, run /usr/sbin/nvram -c"
+    echo_text "If running this command by mistake, click [Clear NVRAM] or SSH into device, run /usr/sbin/nvram -c"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true

@@ -39,7 +39,6 @@ error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
 
 # ==================== 参数解析与默认值 ====================
 action="build"
-device=""
 version=""
 build=""
 is_kdfu=0
@@ -51,25 +50,20 @@ use_proxy=0
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         boot)         action="boot" ;;
-        -d|-i|-b)
-            if [[ "$#" -lt 2 || -z "${2:-}" ]]; then
-                echo "[Error] Option '$1' requires a value" >&2
-                echo "Usage: $0 [boot] [-d device -i version -b build] [--kdfu] [--build-only] [--force] [--iboot-only]" >&2
-                exit 1
-            fi
-            case $1 in
-                -d) device="$2" ;;
-                -i) version="$2" ;;
-                -b) build="$2" ;;
-            esac
-            shift
-            ;;
         --kdfu)       is_kdfu=1 ;;
-        --boot-after-create) build_only=0 ;;
+        --boot)       build_only=0 ;;
         --force)      force_build=1 ;;
         --iboot-only) iboot_only=1 ;;
-        --proxy)      use_proxy=1
-        *) echo "Usage: $0 [boot] [-d device -i version -b build] [--kdfu] [--build-only] [--force] [--iboot-only]" >&2; exit 1 ;;
+        --proxy)      use_proxy=1 ;;
+        -*)           echo "Unknown option: $1" >&2; exit 1 ;;
+        *)
+            if [[ -z "$version" ]]; then
+                version="$1"
+            else
+                echo "Unexpected argument: $1" >&2
+                exit 1
+            fi
+            ;;
     esac
     shift
 done
@@ -84,15 +78,15 @@ fi
 WORK_FROM_CANDIDATE=""
 if [[ "$action" == "boot" ]]; then
     candidate=""
-    if [[ -n "$device" ]]; then
-        candidate=$(ls -dt "$OUT"/*"-${device}-"* 2>/dev/null | head -1)
+    if [[ -n "$version" ]]; then
+        candidate=$(ls -dt "$OUT"/*"-${version}" 2>/dev/null | head -1)
     fi
     if [[ -z "$candidate" ]]; then
         candidate=$(ls -dt "$OUT"/*/ 2>/dev/null | head -1)
         candidate="${candidate%/}"
     fi
     [[ -z "$candidate" || ! -d "$candidate" ]] && \
-        error "No ramdisk found under $OUT. Build first, or pass -d <device>."
+        error "No ramdisk found under $OUT. Build first, or pass <version>."
 
     base=$(basename "$candidate")
     log "boot: auto-selected workdir -> $base"
@@ -103,7 +97,8 @@ if [[ "$action" == "boot" ]]; then
     version_from_dir="${rest_after_ecid##*-}"
     device_from_dir="${rest_after_ecid%-*}"
 
-    [[ -z "$device" ]] && device="$device_from_dir"
+    # 自动填充 device 和 version
+    device="$device_from_dir"
     [[ -z "$version" ]] && version="$version_from_dir"
     ECID="$ecid_from_dir"
     WORK_FROM_CANDIDATE="$candidate"
@@ -115,23 +110,20 @@ if [[ -z "$WORK_FROM_CANDIDATE" && ( -z "$device" || -z "$version" || -z "$build
     # 尝试正常模式
     if "$BIN/ideviceinfo" -k ProductType >/dev/null 2>&1; then
         device=$("$BIN/ideviceinfo" -k ProductType)
-        version=$("$BIN/ideviceinfo" -k ProductVersion)
-        build=$("$BIN/ideviceinfo" -k BuildVersion)
-        maj=$(echo "$version" | cut -d. -f1)
-        min=$(echo "$version" | cut -d. -f2)
+        [[ -z "$version" ]] && version=$("$BIN/ideviceinfo" -k ProductVersion)
+        [[ -z "$build" ]] && build=$("$BIN/ideviceinfo" -k BuildVersion)
         log "Device info: $device | iOS $version ($build)"
     else
         # 尝试从 DFU/Recovery 读取机型
         device=$("$BIN/irecovery" -q 2>/dev/null | grep "PRODUCT" | awk '{print $2}' | tr -d '[:space:]' || true)
         if [[ -n "$device" ]]; then
-            if [[ "$action" == "build" ]]; then
-                error "Device is in Recovery/DFU mode。\nPlease specify the arguments: -i <version> -b <BuildID>。"
-            else
-                # 如果只是 boot，但没有指定版本，那找不到文件夹了
-                error "Cannot detect iOS version in DFU mode. Please specify: -d $device -i <version> -b <BuildID>"
+            if [[ "$action" == "build" && -z "$version" ]]; then
+                error "Device is in Recovery/DFU mode.\nPlease specify the version: ./sshrd32 <version>"
+            elif [[ "$action" == "boot" && -z "$version" ]]; then
+                error "Cannot detect iOS version in DFU mode. Please specify: ./sshrd32 boot <version>"
             fi
         else
-            error "No device detected. Please specify -d -i -b arguments"
+            error "No device detected. Please connect the device or specify the version."
         fi
     fi
 fi
@@ -414,7 +406,27 @@ build_ramdisk() {
     cd "$WORK"
 
     local PATCH_DIR="$DIR/resources/${device}"
+    # 如果没传 build，尝试自动补全
+    if [[ -z "$build" ]]; then
+        log "Build ID not specified, querying API for iOS $version..."
+        build=$(curl -sL "https://api.ipsw.me/v4/device/$device?type=ipsw" 2>/dev/null \
+            | "$BIN/jq" -r ".firmwares[] | select(.version == \"$version\") | .buildid" 2>/dev/null \
+            | head -1)
+        [[ "$build" == "null" ]] && build=""
+    fi
 
+    if [[ -z "$build" ]]; then
+        # 本地兜底
+        build=$(jq -r --arg dev "$device" --arg ver "$version" '
+            .devices[$dev].firmwares[]
+            | select(.version == $ver)
+            | .buildid // empty
+        ' "$DIR/resources/firmwares.json" 2>/dev/null | head -1)
+    fi
+
+    if [[ -z "$build" ]]; then
+        build="$version" # 最终兜底，防止部分极老固件 API 失效
+    fi
     local use_mirror=""
     case "$device" in
         iPod1,1) [[ "$build" == 5* || "$build" == 7* ]] && use_mirror=1 ;;
@@ -753,7 +765,7 @@ build_ramdisk() {
         log "Adding platform description..."
         echo "placeholder" > "$device"
         "$BIN/hfsplus" Ramdisk.raw add "$device" "/$device" < /dev/null \
-            || { warn "Platform description adding failed..."; warn "You cannot use the [Legacy Jailbreak] option on the Ramdisk Tools Panel"; sleep 2; }
+            || { warn "Platform description adding failed..."; warn "You cannot use the [Install Jailbreak (32bit)] option on the Utilities Panel"; sleep 2; }
         rm -f "$device"
         log "added platform description"
 
