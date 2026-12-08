@@ -132,180 +132,96 @@ fi
 
 nr_expand_inject_ramdisk() {
     local stock_dmg="$1"
-    local ssh_tar="$2"
-    local mount_pt="${3:-/tmp/NewRamdiskRD}"
-    local gtar_bin="${4:-gtar}"
+    local ssh_tar_gz="$2"
+    local version="$3"
 
-    [[ -s "$stock_dmg" ]] || {
-        warn "ramdisk expand: missing $stock_dmg" >&2
-        return 1
-    }
-    [[ -s "$ssh_tar" ]] || {
-        warn "ramdisk expand: missing $ssh_tar" >&2
-        return 1
-    }
+    [[ -s "$stock_dmg" ]] || { warn "ramdisk expand: missing $stock_dmg" >&2; return 1; }
+    [[ -s "$ssh_tar_gz" ]] || { warn "ramdisk expand: missing $ssh_tar_gz" >&2; return 1; }
 
-    local stock_bytes headroom max_bytes target_bytes size_m
-    stock_bytes="$(stat -f%z "$stock_dmg")"
-    headroom=$((80 * 1024 * 1024))
-    max_bytes=$((280 * 1024 * 1024))
-    target_bytes=$((stock_bytes + headroom))
-    if ((target_bytes < 256 * 1024 * 1024)); then
-        target_bytes=$((256 * 1024 * 1024))
+    # 解压 .tar.gz → .tar
+    local ssh_tar="${ssh_tar_gz%.gz}"
+    if [[ ! -s "$ssh_tar" ]]; then
+        log "Unpacking $(basename "$ssh_tar_gz")..."
+        gzip -dc "$ssh_tar_gz" > "$ssh_tar"
     fi
-    if ((target_bytes > max_bytes)); then
-        target_bytes=$max_bytes
-    fi
-    if ((target_bytes <= stock_bytes)); then
-        target_bytes=$((stock_bytes + 32 * 1024 * 1024))
-        if ((target_bytes > max_bytes)); then
-            warn "ramdisk expand: stock ${stock_bytes} already near max ${max_bytes}" >&2
-            # still try inject if mountable without grow
-            target_bytes=$stock_bytes
-        fi
-    fi
-    size_m=$(( (target_bytes + 1024 * 1024 - 1) / (1024 * 1024) ))
-    log "ramdisk expand: stock=${stock_bytes} bytes → target≈${size_m}m"
+    [[ -s "$ssh_tar" ]] || { error "Unpack failed: $ssh_tar" >&2; return 1; }
 
-    _nr_force_detach_mp() {
-        hdiutil detach -force "$1" >/dev/null 2>&1 || true
-    }
+    # 解析版本
+    local major minor
+    major=$(echo "$version" | cut -d. -f1)
+    minor=$(echo "$version" | cut -d. -f2)
 
-    _nr_inject_at() {
-        local mp="$1"
-        "$gtar_bin" -x --no-overwrite-dir -f "$ssh_tar" -C "$mp/"
-
-        local mount_tool=""
-        if [[ -f "$mp/bin/mount_filesystems" ]]; then
-            mount_tool="bin/mount_filesystems"
-        elif [[ -f "$mp/usr/bin/mount_filesystems" ]]; then
-            mount_tool="usr/bin/mount_filesystems"
-        elif [[ -f "$mp/usr/bin/mount_ich" ]]; then
-            mount_tool="usr/bin/mount_ich"
-        fi
-
-        if [[ -n "$mount_tool" ]]; then
-            chmod 755 "$mp/$mount_tool"
-            log "mount tool: /$mount_tool"
-        else
-            warn "warning: no mount tool found in ssh64e.tar.gz; mount will be unavailable" >&2
-            sleep 5
-        fi
-    }
-
-    _nr_find_apfs() {
-        awk '
-            /EF57347C-0000-11AA-AA11-0030654/ { print $1; exit }
-            /Apple_APFS/ { print $1; exit }
-        '
-    }
-
-    # ── Method A ──
-    if ((target_bytes > stock_bytes)); then
-        cp "$stock_dmg" "${stock_dmg}.bak"
-        truncate -s "$target_bytes" "$stock_dmg"
-    fi
-
-    local attach_out apfs_disk
-    if attach_out="$(hdiutil attach -nomount -owners off \
-        -imagekey diskimage-class=CRawDiskImage "$stock_dmg" 2>/dev/null)"; then
-        apfs_disk="$(_nr_find_apfs <<<"$attach_out")"
-        if [[ -n "$apfs_disk" ]] && diskutil apfs resizeContainer "$apfs_disk" 0; then
-            hdiutil detach -force "$apfs_disk" >/dev/null 2>&1 || true
-            rm -f "${stock_dmg}.bak"
-            log "ramdisk expand: method A (resizeContainer) OK"
-            _nr_force_detach_mp "$mount_pt"
-            mkdir -p "$mount_pt"
-            hdiutil attach -mountpoint "$mount_pt" -owners off \
-                -imagekey diskimage-class=CRawDiskImage "$stock_dmg"
-            _nr_inject_at "$mount_pt"
-            _nr_force_detach_mp "$mount_pt"
-            return 0
-        fi
-        # cleanup failed A
-        local d
-        d="$(awk '/^\/dev\//{print $1; exit}' <<<"$attach_out")"
-        [[ -n "$d" ]] && hdiutil detach -force "$d" >/dev/null 2>&1 || true
-        warn "ramdisk expand: method A failed — trying method B"
+    local stock_bytes
+    if [[ "$(uname)" == 'Darwin' ]]; then
+        stock_bytes="$(stat -f%z "$stock_dmg")"
     else
-        warn "ramdisk expand: method A attach failed — trying method B"
+        stock_bytes="$(stat -c%s "$stock_dmg")"
     fi
 
-    # restore backup before B if we truncated
-    if [[ -f "${stock_dmg}.bak" ]]; then
-        mv -f "${stock_dmg}.bak" "$stock_dmg"
-    fi
+    # ==========================================
+    # 分支 1：iOS 16.1 及以上 (APFS)
+    # ==========================================
+    if (( major > 16 )) || (( major == 16 && minor >= 1 )); then
+        local apfs_tool="$NR_TOOLS/apfs-tool"
+        [[ -x "$apfs_tool" ]] || { error "missing apfs-tool at $apfs_tool" >&2; return 1; }
 
-    # ── Method B: srcfolder copy into new raw APFS ──
-    local stock_mp="/tmp/NewRamdiskStock$$"
-    local out_base="/tmp/NewRamdiskOut$$"
-    _nr_force_detach_mp "$stock_mp"
-    rm -rf "$stock_mp"
-    mkdir -p "$stock_mp"
+        local headroom=$((80 * 1024 * 1024))
+        local max_bytes=$((280 * 1024 * 1024))
+        local target_bytes=$((stock_bytes + headroom))
+        if ((target_bytes < 256 * 1024 * 1024)); then target_bytes=$((256 * 1024 * 1024)); fi
+        if ((target_bytes > max_bytes)); then target_bytes=$max_bytes; fi
+        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 32 * 1024 * 1024)); fi
+        local grow_size=$((target_bytes - stock_bytes))
 
-    if ! hdiutil attach -mountpoint "$stock_mp" -owners off \
-        -imagekey diskimage-class=CRawDiskImage "$stock_dmg" 2>/dev/null \
-        && ! hdiutil attach -mountpoint "$stock_mp" -owners off "$stock_dmg" 2>/dev/null; then
-        warn "ramdisk expand: cannot mount stock ramdisk" >&2
-        rmdir "$stock_mp" 2>/dev/null || true
-        return 1
-    fi
+        log "ramdisk expand (APFS/apfs-tool): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
 
-    rm -f "${out_base}.dmg" "$out_base"
-    if ! hdiutil create \
-        -size "${size_m}m" \
-        -imagekey diskimage-class=CRawDiskImage \
-        -format UDRW \
-        -fs APFS \
-        -layout NONE \
-        -srcfolder "$stock_mp" \
-        -copyuid root \
-        "$out_base"; then
-        _nr_force_detach_mp "$stock_mp"
-        rm -rf "$stock_mp"
-        warn "ramdisk expand: method B hdiutil create failed" >&2
-        return 1
-    fi
-    _nr_force_detach_mp "$stock_mp"
-    rm -rf "$stock_mp"
-
-    local created=""
-    for cand in "${out_base}.dmg" "$out_base" "${out_base}.sparseimage"; do
-        if [[ -f "$cand" ]]; then
-            created="$cand"
-            break
-        fi
-    done
-    [[ -n "$created" ]] || {
-        warn "ramdisk expand: method B produced no image" >&2
-        return 1
-    }
-
-    # Normalize to a single raw-ish UDRW dmg path the rest of the pipeline expects
-    local converted="/tmp/NewRamdiskConv$$"
-    rm -f "${converted}.dmg" "$converted"
-    if hdiutil convert "$created" -format UDRW -o "$converted" >/dev/null; then
-        rm -f "$created"
-        if [[ -f "${converted}.dmg" ]]; then
-            mv -f "${converted}.dmg" "$stock_dmg"
-        else
-            mv -f "$converted" "$stock_dmg"
-        fi
+        local go=1
+        while [[ $go -ne 0 ]]; do
+            cp "$stock_dmg" "${stock_dmg}.tmp"
+            log "Attempting grow $((grow_size / 1024 / 1024))m..."
+            "$apfs_tool" "${stock_dmg}.tmp" grow "$grow_size"
+            
+            log "Attempting to untar $(basename "$ssh_tar")..."
+            "$apfs_tool" "${stock_dmg}.tmp" untar "$ssh_tar"
+            go=$?
+            
+            if [[ $go -ne 0 ]]; then
+                warn "grow size insufficient, increasing by 20MB..."
+                grow_size=$((grow_size + 20000000))
+                rm -f "${stock_dmg}.tmp"
+            fi
+        done
+        
+        mv -f "${stock_dmg}.tmp" "$stock_dmg"
+        log "ramdisk expand: apfs-tool OK"
+    
+    # ==========================================
+    # 分支 2：iOS 16.0 及以下 (HFS+)
+    # ==========================================
     else
-        mv -f "$created" "$stock_dmg"
+        local hfs_tool="$NR_TOOLS/hfsplus"
+        [[ -x "$hfs_tool" ]] || { error "missing hfsplus at $hfs_tool" >&2; return 1; }
+
+        # HFS+ 直接给个足够大的值（比如 210MB），和原脚本保持一致
+        local target_bytes=$((210 * 1024 * 1024))
+        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 50 * 1024 * 1024)); fi
+        local grow_size=$((target_bytes - stock_bytes))
+
+        log "ramdisk expand (HFS+/hfsplus): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
+
+        # 扩容
+        "$hfs_tool" "$stock_dmg" grow "$grow_size" < /dev/null \
+            || { error "hfsplus grow failed" >&2; return 1; }
+
+        # 注入 SSH
+        log "Injecting $(basename "$ssh_tar") via hfsplus..."
+        "$hfs_tool" "$stock_dmg" untar "$ssh_tar" < /dev/null \
+            || { error "hfsplus untar failed" >&2; return 1; }
+
+        log "ramdisk expand: hfsplus OK"
     fi
 
-    log "ramdisk expand: method B (srcfolder) OK (${size_m}m)"
-    _nr_force_detach_mp "$mount_pt"
-    mkdir -p "$mount_pt"
-    if ! hdiutil attach -mountpoint "$mount_pt" -owners off \
-        -imagekey diskimage-class=CRawDiskImage "$stock_dmg" 2>/dev/null \
-        && ! hdiutil attach -mountpoint "$mount_pt" -owners off "$stock_dmg" 2>/dev/null; then
-        warn "ramdisk expand: cannot mount expanded ramdisk for inject" >&2
-        return 1
-    fi
-    _nr_inject_at "$mount_pt"
-    _nr_force_detach_mp "$mount_pt"
+    rm -f "$ssh_tar"
     return 0
 }
 
@@ -704,7 +620,7 @@ decrypt_im4p() {
 }
 
 # ===== 工具检查 =====
-for tool in "$IRECOVERY" "$PZB" "$IMG4" "$GTAR" "$TC" "$JQ" curl ipsw python3.11 hdiutil diskutil; do
+for tool in "$IRECOVERY" "$PZB" "$IMG4" "$GTAR" "$TC" "$JQ" curl ipsw python3.11; do
     if [[ "$tool" == */* ]]; then
         [[ -x "$tool" ]] || { error "missing required tool: $tool" >&2; exit 1; }
     else
@@ -1033,14 +949,11 @@ build_ramdisk() {
         log "patched TXM"
     fi
 
-    # --- Expand stock RestoreRamDisk, inject SSH (method A/B) ---
-    trap 'hdiutil detach -force /tmp/NewRamdiskRD 2>&1 || true' EXIT
+    # --- Expand stock RestoreRamDisk, inject SSH ---
     nr_expand_inject_ramdisk \
         "$WORK/ramdisk.dmg" \
-        "$ROOT"/resources/sshtars/ssh64e.tar.gz \
-        /tmp/NewRamdiskRD \
-        "$GTAR"
-    trap - EXIT
+        "$ROOT/resources/sshtars/ssh64e.tar.gz" \
+        "$VERSION"
 
     "$IMG4" -i "$WORK/RestoreTrustCache.im4p" -o "$NR_WORK/trustcache.bin"
     rm -rf "$NR_WORK/sshtar"

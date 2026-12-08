@@ -9,13 +9,13 @@
 2 After creating, click [Boot Ramdisk], wait for it to boot the ramdisk
 
 3 Noob Method   -> Click [Ramdisk Utility Menu ->] to select operations
-  Pro Method       -> Click [SSH Into Device] to connect to SSH, and operate in the terminal window.
+  Pro Method    -> Click [SSH Into Device] to connect to SSH, and operate in the terminal window.
   Hacker Method -> iproxy 2222 22 + ssh root@localhost -p 2222
 
 ### Bootloop Warning & DISCLAIMER
 
 SSH ramdisks are powerful tools but doing these are rather dangerous acts, because one wrong step may BOOTLOOP your device!
-[DFU Erase (pwnDFU)] might fix the issue WITHOUT keeping your data, if it can't, that requires a restore. And you have to say goodbye to your precious legacy version and embrace the latest buggy version.
+[Bootloop Rescue] might fix the issue WITHOUT keeping your data, if it can't, that requires a restore. And you have to say goodbye to your precious legacy version and update to the latest buggy version.
 Other devs and I (noncodeguy) (or DeepSeek if you want bc he wrote most of the patches) will NOT be responsible for kernel panics, bootlooping, burning batteries, angry moms and burnt turkey in the kitchen.
 Chances to bootloops are low, but BACKUP YOUR DATA if can. It doesn't come with no reason why everyone recommend before doing these geeky stuff. I'M SERIOUS.
 Acts that might/will trigger bootloops are:
@@ -83,7 +83,7 @@ After mounting the partitions, remove Setup.app on /mnt1/Applications/Setup.app.
     And until you see a black screen, wait for a couple of secs you may enter kDFU mode!
     Press Enter after entering kDFU mode, and KEEP YOUR TERMINAL WINDOW THERE!
 
-    You do can enter pwnDFU on A5(X) though it's hard as fuck. You need an Arduino board with USB host shield, compiled checkm8-a5 binary, solder iron...boy if you want that, I won't stop you.
+    You do can enter pwnDFU on A5(X) though it's hard as fuck. You need an Arduino board with USB host shield, solder iron...boy if you want that, I won't stop you.
     (CAUTION: Press power button for a few times just to make sure your device is not just fallen asleep)
 
 1 Encountered kex_change_identification failed when connecting to SSH
@@ -95,7 +95,7 @@ After mounting the partitions, remove Setup.app on /mnt1/Applications/Setup.app.
   If it's showing something like dyld errors, try installing libusbmuxd & libusb via Homebrew (A package manager dedicated for macOS). 
   If not, it's potentially a bug. Please file me an issue on my GitHub repo. It will be solved.
 
-3 Where is my ramdisk datas/caches? I wanna clean'em
+3 Where are my ramdisk datas/caches? I wanna clean'em
   In /Applications/Ramdisque.app/Contents/Ramdisk (yes im too lazy to write a 'Application Support' path in my app lol)
 
 4 Encountered this below while connecting to SSH:

@@ -46,6 +46,7 @@ build_only=1
 force_build=0
 iboot_only=0
 use_proxy=0
+checkm8_a5=0
 
 while [[ "$#" -gt 0 ]]; do
     case $1 in
@@ -55,6 +56,7 @@ while [[ "$#" -gt 0 ]]; do
         --force)      force_build=1 ;;
         --iboot-only) iboot_only=1 ;;
         --proxy)      use_proxy=1 ;;
+        --c8a5)       checkm8_a5=1 ;;
         -*)           echo "Unknown option: $1" >&2; exit 1 ;;
         *)
             if [[ -z "$version" ]]; then
@@ -803,7 +805,7 @@ load_ramdisk() {
         [[ -s "WTF.patched" ]] || error "WTF.patched missing for S5L8900, rebuild" && exit
     fi
     # ==================== pwn + 发送 iBSS/iBEC + 等待 Recovery ====================
-    if [[ "$is_kdfu" == "1" ]]; then
+    if [[ "$is_kdfu" == "1" && "$checkm8_a5" == "0" ]]; then
         # ---------- kDFU：已 pwn，跳过 DFU 等待和 pwn，直接发 iBEC ----------
         check_kdfu
         log "Continue to boot (kDFU)..."

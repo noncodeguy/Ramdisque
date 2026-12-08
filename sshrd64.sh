@@ -388,15 +388,10 @@ device_jailbreak_confirm() {
     echo
     print "* Before continuing, make sure that your device does not have a jailbreak yet."
     print "* No data will be lost, but please back up your data just in case."
-    print "* This message won't show up again unless you select 'Show Jailbreak Warning Message Every Time' in Settings."
     sleep 2
     print "Waiting 10s..."
     sleep 10
 
-    if [[ -z "$(ls ~ | grep .ramdisquedata)" ]]; then
-        mkdir -p ~/.ramdisquedata
-    fi 
-    touch ~/.ramdisquedata/shown_jailbreak_message
 }
 
 # ===== help =====
@@ -466,9 +461,8 @@ elif [ "$1" = 'jailbreak' ]; then
         *) echo_error "Device $device is not supported." ;;
     esac
 
-    if [[ -z "$(ls ~/.ramdisquedata | grep shown_jailbreak_message)" ]]; then
-        device_jailbreak_confirm
-    fi
+    device_jailbreak_confirm
+
     echo_text "$device_type is on iOS $vers-$build"
 
     if [[ -z "$(ls resources/sshtars | grep -q jailbreak)" ]]; then
@@ -531,7 +525,7 @@ elif [ "$1" = 'jailbreak' ]; then
     # untether var must be set by now
     if [[ -z $untether ]]; then
         echo_warn "iOS $vers is not supported for jailbreaking with ramdisk method."
-        "${SSH_CMD[@]}" "reboot_bak"
+        "${SSH_CMD[@]}" "reboot"
         exit
     fi
     echo_text "Nice, iOS $vers is compatible."
@@ -2266,6 +2260,96 @@ else
     "$img4" -i work/iBEC.patched -o sshramdisk/iBEC.img4 -M work/IM4M -A -T ibec
 fi
 
+nr_expand_inject_ramdisk() {
+    local stock_dmg="$1"
+    local ssh_tar_gz="$2"
+    local sbplist_tar="$3"
+    local version="$4"
+
+    [[ -s "$stock_dmg" ]] || { echo_error "ramdisk expand: missing $stock_dmg"; return 1; }
+
+    # 解压 .tar.gz → .tar
+    local ssh_tar="${ssh_tar_gz%.gz}"
+    if [[ ! -s "$ssh_tar" ]]; then
+        echo_text "Unpacking $(basename "$ssh_tar_gz")..."
+        gzip -dc "$ssh_tar_gz" > "$ssh_tar"
+    fi
+    [[ -s "$ssh_tar" ]] || { echo_error "Unpack failed: $ssh_tar"; return 1; }
+
+    local major minor
+    major=$(echo "$version" | cut -d. -f1)
+    minor=$(echo "$version" | cut -d. -f2)
+
+    local stock_bytes
+    if [[ "$(uname)" == 'Darwin' ]]; then
+        stock_bytes="$(stat -f%z "$stock_dmg")"
+    else
+        stock_bytes="$(stat -c%s "$stock_dmg")"
+    fi
+
+    if (( major > 16 )) || (( major == 16 && minor >= 1 )); then
+        # ===== 分支 A：iOS 16.1+ (APFS) =====
+        local apfs_tool="$bin/apfs-tool"
+        [[ -x "$apfs_tool" ]] || { echo_error "missing apfs-tool at $apfs_tool"; return 1; }
+
+        local target_bytes=$((stock_bytes + 80 * 1024 * 1024))
+        if ((target_bytes < 256 * 1024 * 1024)); then target_bytes=$((256 * 1024 * 1024)); fi
+        if ((target_bytes > 280 * 1024 * 1024)); then target_bytes=$((280 * 1024 * 1024)); fi
+        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 32 * 1024 * 1024)); fi
+        local grow_size=$((target_bytes - stock_bytes))
+
+        echo_text "ramdisk expand (APFS/apfs-tool): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
+
+        local go=1
+        while [[ $go -ne 0 ]]; do
+            cp "$stock_dmg" "${stock_dmg}.tmp"
+            "$apfs_tool" "${stock_dmg}.tmp" grow "$grow_size"
+            
+            echo_text "Attempting to untar $(basename "$ssh_tar")..."
+            "$apfs_tool" "${stock_dmg}.tmp" untar "$ssh_tar"
+            if [[ -s "$sbplist_tar" ]]; then
+                echo_text "Attempting to untar $(basename "$sbplist_tar")..."
+                "$apfs_tool" "${stock_dmg}.tmp" untar "$sbplist_tar"
+            fi
+            go=$?
+            
+            if [[ $go -ne 0 ]]; then
+                echo_warn "grow size insufficient, increasing by 20MB..."
+                grow_size=$((grow_size + 20000000))
+                rm -f "${stock_dmg}.tmp"
+            fi
+        done
+        mv -f "${stock_dmg}.tmp" "$stock_dmg"
+        echo_text "ramdisk expand: apfs-tool OK"
+    else
+        # ===== 分支 B：iOS 16.0 及以下 (HFS+) =====
+        local hfs_tool="$bin/hfsplus"
+        [[ -x "$hfs_tool" ]] || { echo_error "missing hfsplus at $hfs_tool"; return 1; }
+
+        local target_bytes=$((210 * 1024 * 1024))
+        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 50 * 1024 * 1024)); fi
+        local grow_size=$((target_bytes - stock_bytes))
+
+        echo_text "ramdisk expand (HFS+/hfsplus): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
+
+        "$hfs_tool" "$stock_dmg" grow "$grow_size" < /dev/null \
+            || { echo_error "hfsplus grow failed"; return 1; }
+
+        echo_text "Injecting $(basename "$ssh_tar") via hfsplus..."
+        "$hfs_tool" "$stock_dmg" untar "$ssh_tar" < /dev/null \
+            || { echo_error "hfsplus untar failed"; return 1; }
+
+        if [[ -s "$sbplist_tar" ]]; then
+            echo_text "Injecting $(basename "$sbplist_tar") via hfsplus..."
+            "$hfs_tool" "$stock_dmg" untar "$sbplist_tar" < /dev/null \
+                || { echo_error "hfsplus untar sbplist failed"; return 1; }
+        fi
+        echo_text "ramdisk expand: hfsplus OK"
+    fi
+    
+    return 0
+}
+
 if [[ "$iboot_only" == '0' ]]; then
     if [ "$major" -lt 10 ]; then
         if [ -z "$kernelcache_ivkey" ]; then
@@ -2328,104 +2412,144 @@ if [[ "$iboot_only" == '0' ]]; then
         fi
     fi
 
-    if [ "$(uname)" = 'Darwin' ]; then
-        if [ "$major" -eq 16 ] && [ "$minor" -ge 1 ] || [ "$major" -gt 16 ]; then
-        :
-        elif [ "$major" -eq 11 ] && [ "$minor" -lt 3 ] || [ "$major" -eq 10 ] || [ "$major" -eq 9 ]; then
-            hdiutil resize -size 110MB work/ramdisk.dmg
-        elif [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
-            hdiutil resize -size 50MB work/ramdisk.dmg
-        else
-            hdiutil resize -size 210MB work/ramdisk.dmg
-        fi
-        hdiutil attach -mountpoint /tmp/SSHRD work/ramdisk.dmg -owners off
-        
-        if [ "$major" -eq 16 ] && [ "$minor" -ge 1 ] || [ "$major" -gt 16 ]; then
-            hdiutil create -size 210m -imagekey diskimage-class=CRawDiskImage -format UDZO -fs HFS+ -layout NONE -srcfolder /tmp/SSHRD -copyuid root work/ramdisk1.dmg
-            hdiutil detach -force /tmp/SSHRD
-            hdiutil attach -mountpoint /tmp/SSHRD work/ramdisk1.dmg -owners off
-        else
-        :
-        fi
-        
-        if [ "$replace" = 'j42dap' ]; then
-            "$bin"/gtar -x --no-overwrite-dir -f resources/sshtars/atvssh.tar.gz -C /tmp/SSHRD/
-        elif [ "$check" = '0x8012' ]; then
-            "$bin"/gtar -x --no-overwrite-dir -f resources/sshtars/t2ssh.tar.gz -C /tmp/SSHRD/
-            echo_warn "T2 MIGHT HANG AND DO NOTHING WHEN BOOTING THE RAMDISK!"
-        else
-            if [ "$major" -lt 12 ]; then
-                mkdir 12rd
-                ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$bin"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$bin"/jq -s '.[0] | .url' --raw-output)
-                cd 12rd
-                "$bin"/pzb -g BuildManifest.plist "$ipswurl12"
-                "$bin"/pzb -g "$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" "$ipswurl12"
-                "$img4" -i "$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" -o ramdisk.dmg
-                hdiutil attach -mountpoint /tmp/12rd ramdisk.dmg -owners off
-                cp /tmp/12rd/usr/lib/libiconv.2.dylib /tmp/12rd/usr/lib/libcharset.1.dylib /tmp/SSHRD/usr/lib/
-                hdiutil detach -force /tmp/12rd
-                cd ..
-                rm -rf 12rd
-            else
-            :
-            fi
-            if [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
-                "$bin"/gtar -x --no-overwrite-dir -f resources/sshtars/iram.tar.gz -C /tmp/SSHRD/
-                touch sshramdisk/device_port_44
-            else
-                "$bin"/gtar -x --no-overwrite-dir -f resources/sshtars/ssh64.tar.gz -C /tmp/SSHRD/
-            fi
-            tar -xvf resources/sshtars/sbplist.tar -C /tmp/SSHRD/
-        fi
-        hdiutil detach -force /tmp/SSHRD
-        if [ "$major" -eq 16 ] && [ "$minor" -ge 1 ] || [ "$major" -gt 16 ]; then
-            hdiutil resize -sectors min work/ramdisk1.dmg
-        else
-            hdiutil resize -sectors min work/ramdisk.dmg
-        fi
-    else
-        if [ "$major" -eq 16 ] && [ "$minor" -ge 1 ] || [ "$major" -gt 16 ]; then
-            echo_error "Creating 16.1+ ramdisk is only supported on macOS, this is due to ramdisks switching to APFS over HFS+, and another dmg library has to be used"
-            exit
-        elif [ "$major" -eq 11 ] && [ "$minor" -lt 3 ] || [ "$major" -eq 10 ] || [ "$major" -eq 9 ]; then
-            "$bin"/hfsplus work/ramdisk.dmg grow 110000000
-        elif [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
-            "$bin"/hfsplus work/ramdisk.dmg grow 50000000
-        else
-            "$bin"/hfsplus work/ramdisk.dmg grow 210000000
-        fi
+    
+    # ===== Ramdisk 制作（统一 macOS/Linux，无 hdiutil）=====
+    # 输入：work/ramdisk.dmg（已解密/解压的 raw image）
+    # 输出：sshramdisk/ramdisk.img4（已签名 rdsk）
 
-        if [ "$replace" = 'j42dap' ]; then
-            "$bin"/hfsplus work/ramdisk.dmg untar resources/sshtars/atvssh.tar
-        elif [ "$check" = '0x8012' ]; then
-            "$bin"/hfsplus work/ramdisk.dmg untar resources/sshtars/t2ssh.tar
-            echo_warn "T2 MIGHT HANG AND DO NOTHING WHEN BOOTING THE RAMDISK!"
+    # 清理历史 hdiutil 残留挂载点（仅 macOS，防止旧版本跑失败卡住）
+    if [ "$(uname)" = 'Darwin' ]; then
+        hdiutil detach /tmp/SSHRD -force >/dev/null 2>&1 || true
+        hdiutil detach /tmp/12rd -force >/dev/null 2>&1 || true
+    fi
+
+    # --- 选择工具与初始 grow 大小 ---
+    rd_tool="$bin/hfsplus"
+    if [ "$major" -gt 16 ] || { [ "$major" -eq 16 ] && [ "$minor" -ge 1 ]; }; then
+        rd_tool="$bin/apfs-tool"
+    fi
+
+    rd_grow=140000000
+    if [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
+        rd_grow=50000000
+    fi
+
+    # --- 选择主 SSH tar（ATV/T2 优先，其次 7/8 的 iram，最后 ssh64）---
+    sshtar_src="resources/sshtars/ssh64.tar"
+    if [ "$replace" = 'j42dap' ]; then
+        sshtar_src="resources/sshtars/atvssh.tar"
+    elif [ "$check" = '0x8012' ]; then
+        sshtar_src="resources/sshtars/t2ssh.tar"
+    elif [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
+        sshtar_src="resources/sshtars/iram.tar"
+    fi
+
+    # --- 确保 tar 存在（.tar.gz 自动解压，用 gzip -dc 兼容 macOS 无 -k）---
+    if [ ! -f "$sshtar_src" ]; then
+        if [ -f "${sshtar_src}.gz" ]; then
+            echo_text "Decompressing ${sshtar_src}.gz"
+            gzip -dc "${sshtar_src}.gz" > "$sshtar_src"
         else
-            if [ "$major" -lt 12 ]; then
-                mkdir 12rd
-                ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/$deviceid?type=ipsw" | "$bin"/jq '.firmwares | .[] | select(.version=="'12.0'")' | "$bin"/jq -s '.[0] | .url' --raw-output)
-                cd 12rd
-                "$bin"/pzb -g BuildManifest.plist "$ipswurl12"
-                "$bin"/pzb -g "$("$bin"/PlistBuddy BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" "$ipswurl12"
-                "$img4" -i "$("$bin"/PlistBuddy BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" -o ramdisk.dmg
-                "$bin"/hfsplus ramdisk.dmg extract usr/lib/libcharset.1.dylib libcharset.1.dylib
-                "$bin"/hfsplus ramdisk.dmg extract usr/lib/libiconv.2.dylib libiconv.2.dylib
-                "$bin"/hfsplus ../work/ramdisk.dmg add libiconv.2.dylib usr/lib/libiconv.2.dylib
-                "$bin"/hfsplus ../work/ramdisk.dmg add libcharset.1.dylib usr/lib/libcharset.1.dylib
-                cd ..
-                rm -rf 12rd
-            else
-            :
-            fi
-            if [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
-                "$bin"/hfsplus work/ramdisk.dmg untar resources/sshtars/iram.tar
-                touch sshramdisk/device_port_44
-            else
-                "$bin"/hfsplus work/ramdisk.dmg untar resources/sshtars/ssh64.tar
-            fi
-            "$bin"/hfsplus work/ramdisk.dmg untar resources/sshtars/sbplist.tar
+            echo_error "Missing $sshtar_src (and ${sshtar_src}.gz)"
+            exit 1
         fi
     fi
+
+    # --- iOS < 12：预提取 libiconv / libcharset（只做一次，存入 12rd/）---
+    libiconv_local=""
+    libcharset_local=""
+    if [ "$major" -lt 12 ]; then
+        echo_text "Preparing libiconv/libcharset from iOS 12.0 ramdisk"
+        mkdir -p 12rd
+        if ! (
+            cd 12rd || exit 1
+            ipswurl12=$(curl -sL "https://api.ipsw.me/v4/device/${deviceid}?type=ipsw" \
+                | "$bin"/jq -r '.firmwares[] | select(.version=="12.0") | .url' | head -1)
+            if [ -z "$ipswurl12" ] || [ "$ipswurl12" = "null" ]; then
+                echo_error "Cannot fetch iOS 12.0 IPSW URL for ${deviceid}"
+                exit 1
+            fi
+            "$bin"/pzb -g BuildManifest.plist "$ipswurl12"
+            if [ "$(uname)" = 'Darwin' ]; then
+                rdpath=$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - BuildManifest.plist | grep '<string>' | cut -d\> -f2 | cut -d\< -f1 | head -1)
+            else
+                rdpath=$("$bin"/PlistBuddy BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | tr -d '"')
+            fi
+            if [ -z "$rdpath" ]; then
+                echo_error "Cannot read RestoreRamDisk path from iOS 12.0 BuildManifest"
+                exit 1
+            fi
+            "$bin"/pzb -g "$rdpath" "$ipswurl12"
+            "$img4" -i "$rdpath" -o ramdisk12.dmg
+            "$bin"/hfsplus ramdisk12.dmg extract usr/lib/libiconv.2.dylib libiconv.2.dylib
+            "$bin"/hfsplus ramdisk12.dmg extract usr/lib/libcharset.1.dylib libcharset.1.dylib
+            [ -f libiconv.2.dylib ] && [ -f libcharset.1.dylib ]
+        ); then
+            rm -rf 12rd
+            echo_error "Failed to extract libiconv/libcharset from iOS 12.0 ramdisk"
+            exit 1
+        fi
+        libiconv_local="12rd/libiconv.2.dylib"
+        libcharset_local="12rd/libcharset.1.dylib"
+    fi
+
+    # --- 主注入：智能 grow 循环 ---
+    # 每次从原始 work/ramdisk.dmg 复制，失败 +10MB 重试，避免硬编码过大/过小
+    echo_text "Injecting $(basename "$sshtar_src") into ramdisk (tool: $(basename "$rd_tool"))"
+    go=1
+    while [ "$go" -ne 0 ]; do
+        cp -v work/ramdisk.dmg work/temprd
+        echo_text "Growing to ${rd_grow} bytes"
+        "$rd_tool" work/temprd grow "$rd_grow"
+
+        go=0
+
+        # <12 必须先注入 libiconv（在 grow 之后才有空间）
+        if [ -n "$libiconv_local" ]; then
+            echo_text "Injecting libiconv.2.dylib"
+            if ! "$rd_tool" work/temprd add "$libiconv_local" usr/lib/libiconv.2.dylib; then
+                go=1
+            fi
+            if [ "$go" -eq 0 ]; then
+                echo_text "Injecting libcharset.1.dylib"
+                if ! "$rd_tool" work/temprd add "$libcharset_local" usr/lib/libcharset.1.dylib; then
+                    go=1
+                fi
+            fi
+        fi
+
+        # 主 SSH tar
+        if [ "$go" -eq 0 ]; then
+            echo_text "Untarring $(basename "$sshtar_src")"
+            if ! "$rd_tool" work/temprd untar "$sshtar_src"; then
+                go=1
+            fi
+        fi
+
+        # sbplist.tar（所有设备都注入，小体积，失败一并重试）
+        if [ "$go" -eq 0 ] && [ -f resources/sshtars/sbplist.tar ]; then
+            echo_text "Injecting sbplist.tar"
+            if ! "$rd_tool" work/temprd untar resources/sshtars/sbplist.tar; then
+                go=1
+            fi
+        fi
+
+        if [ "$go" -ne 0 ]; then
+            echo_warn "Injection failed at grow=${rd_grow}, +10MB retry"
+            rd_grow=$((rd_grow + 10000000))
+        fi
+    done
+    mv -v work/temprd work/ramdisk.dmg
+    rm -rf 12rd
+
+    # --- 7/8：标记 44 端口 ---
+    if [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
+        touch sshramdisk/device_port_44
+    fi
+
+    # --- 签名 rdsk ---
+    echo_text "Signing ramdisk.img4 (rdsk)"
+    "$img4" -i work/ramdisk.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -A -T rdsk
     if [ "$(uname)" = 'Darwin' ]; then
         if [ "$major" -eq 16 ] && [ "$minor" -ge 1 ] || [ "$major" -gt 16 ]; then
             "$img4" -i work/ramdisk1.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -A -T rdsk

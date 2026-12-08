@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-mkdir ~/.ramdisquecache
-
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN="$DIR/bin"
 OS=$(uname)
@@ -276,6 +274,7 @@ assign_and_run() {
 action=""
 version=""
 is_kdfu=0
+is_c8a5=0
 extra_args=()
 
 # 拷贝参数数组，方便按索引解析
@@ -297,7 +296,11 @@ while [[ $i -lt ${#args[@]} ]]; do
             is_kdfu=1
             i=$((i+1))
             ;;
-        boot|make-force|make|dfu|clear|liter8check|kdfucheck|exitrec|erasedfu)
+        --c8a5)
+            is_c8a5=1    # <--- 改为保存标记，不在这里直接修改 is_kdfu
+            i=$((i+1))
+            ;;
+        boot|make-force|make|dfu|clear|liter8check|kdfucheck|exitrec|erasedfu|GiveMeDaEasterEgg676767)
             if [[ -z "$action" ]]; then
                 action="$arg"
             else
@@ -319,6 +322,13 @@ fi
 
 if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]; then
     assign_and_run
+
+    if [[ "$is_c8a5" == 1 && ( "$cpid" == "0x8940" || "$cpid" == "0x8942" || "$cpid" == "0x8945" ) ]]; then
+        is_kdfu=0
+        # 将 --c8a5 加入待传递参数列表
+        extra_args+=("--c8a5")
+        log "A5 checkm8 detected, forcing pwnDFU mode (is_kdfu=0)."
+    fi
     
     # ===== 构建最终传给 iarch 的参数列表 =====
     exec_args=()
@@ -344,16 +354,22 @@ if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]
     fi
     
     # 5. 最后附加所有其他透传参数（如 --proxy 等）
-    exec_args+=("${extra_args[@]}")
-    
+    if [[ ${#extra_args[@]} -gt 0 ]]; then
+        exec_args+=("${extra_args[@]}")
+    fi
+        
     # make-force 特有的提示
     if [[ "$action" == 'make-force' ]]; then
         echo "Are you sure you want to recreate ramdisk? Click [Exit Task] if not, waiting 5s"
         sleep 5
     fi
-    
-    # 执行最终的指令
-    exec "$iarch" "${exec_args[@]}"
+
+    # 执行
+    if [[ ${#exec_args[@]} -gt 0 ]]; then
+        exec "$iarch" "${exec_args[@]}"
+    else
+        exec "$iarch"
+    fi
 
 elif [[ "$action" == "dfu" ]]; then
     gotorec
@@ -361,37 +377,43 @@ elif [[ "$action" == "dfu" ]]; then
 elif [[ "$action" == 'clear' ]]; then
     rm -rf "$DIR/work" "$DIR/cache" "$DIR/resources/logo_cache"
 elif [[ "$action" == "liter8check" ]]; then
+    if [[ "$cpid" == '0x8020' ]] || [[ "$cpid" == '0x8030' ]]; then
     PWNED_LITER8=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
-    if [[ "$PWNED_LITER8" != *'usbliter8'* ]]; then
-        gotorec
-        gotodfu
-        log "Now unplug your device, plug it onto your development board with usbliter8 firmware flashed"
-        sleep 2
-        log "Wait for the LED light to show green (If it supports RGB) or shines without blinking (If it doesn't support RGB)"
-        sleep 2
-        log "Waiting 20s..."
-        sleep 20
-        log "Checking..."
-        PWNED_LITER8=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
-    fi
-    if [[ "$PWNED_LITER8" == *"usbliter8"* ]]; then
-        log "PWND: usbliter8 - pwning success"
+        if [[ "$PWNED_LITER8" != *'usbliter8'* ]]; then
+            gotorec
+            gotodfu
+            log "Now unplug your device, plug it onto your development board with usbliter8 firmware flashed"
+            sleep 2
+            log "Wait for the LED light to show green (If it supports RGB) or shines without blinking (If it doesn't support RGB)"
+            sleep 2
+            log "Waiting 20s..."
+            sleep 20
+            log "Checking..."
+            PWNED_LITER8=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
+        fi
+        if [[ "$PWNED_LITER8" == *"usbliter8"* ]]; then
+            log "PWND: usbliter8 - pwning success"
+        else
+            error "Didn't find pwned device, re-pwn and re-click the [Boot Ramdisk] button"
+            exit 1
+        fi
     else
-        error "Didn't find pwned device, re-pwn and re-click the [Boot Ramdisk] button"
-        exit 1
+        :
     fi
 elif [[ "$action" == "kdfucheck" ]]; then
-    IREC_OUT=$("$BIN"/irecovery -q 2>/dev/null || true)
-    srtg=$(echo "$IREC_OUT" | grep '^SRTG:' | cut -d: -f2- | tr -d '[:space:]' || true)
-    ecid=$(echo "$IREC_OUT" | grep '^ECID:' | cut -d: -f2- | tr -d '[:space:]' || true)
-    if [[ -z "$srtg" && -n "$ecid" ]]; then
-        log "No SRTG detected, already pwned iBSS, Successfully entered kDFU mode, continuing..."
-        exit 0
-    else
-        log "Please open [how to use this thing] and read problem 0 in Troubleshooting section, then enter kDFU mode."
-        sleep 2
-        error "Didn't find kDFU device"
-        exit 1
+    if [[ "$is_kdfu" == '1' && "$iarch" == 'sshrd32' && "$is_c8a5" == '0' ]]; then
+        IREC_OUT=$("$BIN"/irecovery -q 2>/dev/null || true)
+        srtg=$(echo "$IREC_OUT" | grep '^SRTG:' | cut -d: -f2- | tr -d '[:space:]' || true)
+        ecid=$(echo "$IREC_OUT" | grep '^ECID:' | cut -d: -f2- | tr -d '[:space:]' || true)
+        if [[ -z "$srtg" && -n "$ecid" ]]; then
+            log "No SRTG detected, already pwned iBSS, Successfully entered kDFU mode, continuing..."
+            exit 0
+        else
+            log "Please open [how to use this thing] and read problem 0 in Troubleshooting section, then enter kDFU mode."
+            sleep 2
+            error "Didn't find kDFU device"
+            exit 1
+        fi
     fi
 elif [[ "$action" == "exitrec" ]]; then
     "$BIN/irecovery" -n
