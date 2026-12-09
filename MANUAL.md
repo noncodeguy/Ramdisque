@@ -40,10 +40,10 @@ Acts that might/will trigger bootloops are:
 Who wants to reboot it manually when it could be done with a simple click?
 
 [Dump SHSH Blobs]         
-Dump SHSH Blobs for untethered downgrading (If TSSSaver server does not have one of those)
+Dump SHSH Blobs for untethered downgrading (If TSSSaver server does not have one of those), only for iOS 15 and below.
 
 [Dump All Disk Data] *    
-Packs your whole device's disk data (disk0s1s1 & disk0s1s2 to be precise) into a single .gz file. Same as the System/User Data partition. (Which also had a chance of bootlooping!)
+Packs your whole device's disk data into a single .gz file. Same as the System/User Data partition. (Which also had a chance of bootlooping!)
 
 [Restore All Disk Data] * 
 Restore that .gz file to target device. Could only be used on the same device you extracted earlier. Same as the System/User Data partition.
@@ -106,5 +106,3 @@ After mounting the partitions, remove Setup.app on /mnt1/Applications/Setup.app.
  ```rm -f ~/.ssh/known_hosts```
 or explicitly:
 ```rm -f /Users/$(whoami)/.ssh/known_hosts```
-
-

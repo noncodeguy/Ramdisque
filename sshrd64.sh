@@ -12,7 +12,7 @@ _remaining=()
 for _arg in "$@"; do
     case "$_arg" in
         --force) force_build=1 ;;
-        --iboot-only) iboot_only=1 ;;
+        --iboot) iboot_only=1 ;;
         --proxy) use_proxy=1 ;;
         --boot) build_only=0 ;;
         *) _remaining+=("$_arg") ;;
@@ -714,11 +714,7 @@ elif [ "$1" = 'ssh' ]; then
     echo_text "For accessing device with FileZilla, note the following:"
     echo_code "Host: sftp://127.0.0.1   User: root   Password: alpine   Port: 2222"
     echo_text "Mount filesystems (make sure ramdisk version is correct): /usr/bin/mount_filesystems"
-    echo_text "For 32bit ramdisks, mount.sh works fine, for usbliter8 ramdisks, mount_ich works also fine."
-    echo_text "Thanks for nathan (verygenericname/iPh0ne4s) for the basic logic and the enhanced version of SSHRD_Script!"
-    echo_text "Thanks for LukeZGD for the logic of 32bit ramdisks!"
-    echo_text "Thanks for Official_I_C_H for his ICH_A12_plus_Ramdisk!"
-    echo_text "Also, thanks DespSeek for most patches and scripts' modifying, he's my man."
+    echo_text "For 32bit ramdisks, mount.sh works fine, for usbliter8 ramdisks, mount_ich also works fine."
     echo_text "Rename system snapshot (when first time modifying /mnt1 on 11.3-14.8.1):"
     echo_code '/usr/bin/snaputil -n "$(/usr/bin/snaputil -l /mnt1)" orig-fs /mnt1'
     echo_text "Erase device without updating (9.0+):"
@@ -2259,96 +2255,6 @@ else
     "$bin"/iBoot64Patcher work/iBEC.dec work/iBEC.patched -b "rd=md0 debug=0x2014e -v wdt=-1 `if [ "$check" = '0x8960' ] || [ "$check" = '0x7000' ] || [ "$check" = '0x7001' ]; then echo "nand-enable-reformat=1 -restore"; fi`" -n
     "$img4" -i work/iBEC.patched -o sshramdisk/iBEC.img4 -M work/IM4M -A -T ibec
 fi
-
-nr_expand_inject_ramdisk() {
-    local stock_dmg="$1"
-    local ssh_tar_gz="$2"
-    local sbplist_tar="$3"
-    local version="$4"
-
-    [[ -s "$stock_dmg" ]] || { echo_error "ramdisk expand: missing $stock_dmg"; return 1; }
-
-    # 解压 .tar.gz → .tar
-    local ssh_tar="${ssh_tar_gz%.gz}"
-    if [[ ! -s "$ssh_tar" ]]; then
-        echo_text "Unpacking $(basename "$ssh_tar_gz")..."
-        gzip -dc "$ssh_tar_gz" > "$ssh_tar"
-    fi
-    [[ -s "$ssh_tar" ]] || { echo_error "Unpack failed: $ssh_tar"; return 1; }
-
-    local major minor
-    major=$(echo "$version" | cut -d. -f1)
-    minor=$(echo "$version" | cut -d. -f2)
-
-    local stock_bytes
-    if [[ "$(uname)" == 'Darwin' ]]; then
-        stock_bytes="$(stat -f%z "$stock_dmg")"
-    else
-        stock_bytes="$(stat -c%s "$stock_dmg")"
-    fi
-
-    if (( major > 16 )) || (( major == 16 && minor >= 1 )); then
-        # ===== 分支 A：iOS 16.1+ (APFS) =====
-        local apfs_tool="$bin/apfs-tool"
-        [[ -x "$apfs_tool" ]] || { echo_error "missing apfs-tool at $apfs_tool"; return 1; }
-
-        local target_bytes=$((stock_bytes + 80 * 1024 * 1024))
-        if ((target_bytes < 256 * 1024 * 1024)); then target_bytes=$((256 * 1024 * 1024)); fi
-        if ((target_bytes > 280 * 1024 * 1024)); then target_bytes=$((280 * 1024 * 1024)); fi
-        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 32 * 1024 * 1024)); fi
-        local grow_size=$((target_bytes - stock_bytes))
-
-        echo_text "ramdisk expand (APFS/apfs-tool): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
-
-        local go=1
-        while [[ $go -ne 0 ]]; do
-            cp "$stock_dmg" "${stock_dmg}.tmp"
-            "$apfs_tool" "${stock_dmg}.tmp" grow "$grow_size"
-            
-            echo_text "Attempting to untar $(basename "$ssh_tar")..."
-            "$apfs_tool" "${stock_dmg}.tmp" untar "$ssh_tar"
-            if [[ -s "$sbplist_tar" ]]; then
-                echo_text "Attempting to untar $(basename "$sbplist_tar")..."
-                "$apfs_tool" "${stock_dmg}.tmp" untar "$sbplist_tar"
-            fi
-            go=$?
-            
-            if [[ $go -ne 0 ]]; then
-                echo_warn "grow size insufficient, increasing by 20MB..."
-                grow_size=$((grow_size + 20000000))
-                rm -f "${stock_dmg}.tmp"
-            fi
-        done
-        mv -f "${stock_dmg}.tmp" "$stock_dmg"
-        echo_text "ramdisk expand: apfs-tool OK"
-    else
-        # ===== 分支 B：iOS 16.0 及以下 (HFS+) =====
-        local hfs_tool="$bin/hfsplus"
-        [[ -x "$hfs_tool" ]] || { echo_error "missing hfsplus at $hfs_tool"; return 1; }
-
-        local target_bytes=$((210 * 1024 * 1024))
-        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 50 * 1024 * 1024)); fi
-        local grow_size=$((target_bytes - stock_bytes))
-
-        echo_text "ramdisk expand (HFS+/hfsplus): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
-
-        "$hfs_tool" "$stock_dmg" grow "$grow_size" < /dev/null \
-            || { echo_error "hfsplus grow failed"; return 1; }
-
-        echo_text "Injecting $(basename "$ssh_tar") via hfsplus..."
-        "$hfs_tool" "$stock_dmg" untar "$ssh_tar" < /dev/null \
-            || { echo_error "hfsplus untar failed"; return 1; }
-
-        if [[ -s "$sbplist_tar" ]]; then
-            echo_text "Injecting $(basename "$sbplist_tar") via hfsplus..."
-            "$hfs_tool" "$stock_dmg" untar "$sbplist_tar" < /dev/null \
-                || { echo_error "hfsplus untar sbplist failed"; return 1; }
-        fi
-        echo_text "ramdisk expand: hfsplus OK"
-    fi
-    
-    return 0
-}
 
 if [[ "$iboot_only" == '0' ]]; then
     if [ "$major" -lt 10 ]; then

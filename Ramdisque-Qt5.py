@@ -508,7 +508,9 @@ class MainPage(QWidget):
     def act_create_ramdisk(self):
         settings = self.get_settings_cb()
         
-        # 拼装参数
+        # 拼装 Create Ramdisk 命令
+        cmd_action = "make-force" if settings["remake"] else "make"
+        
         params = []
         if settings["boot_after"]: params.append("--boot")
         if settings["kdfu"]: params.append("--kdfu")
@@ -516,55 +518,48 @@ class MainPage(QWidget):
         if settings["c8a5"]: params.append("--c8a5")
         args = (" " + " ".join(params)) if params else ""
 
-        cmd_base = "make-force" if settings["remake"] else "make"
-
         if "—" in self.device_lbl.text():
             dialog = CustomInputDialog("Create Ramdisk", "No iDevice detected, Is it in recovery/DFU mode?\nPlease specify a system version for creating a ramdisk (e.g. 15.8.8):", self)
             if dialog.exec_() == QDialog.Accepted:
                 ver = dialog.get_text()
                 if ver == "GiveMeDaEasterEgg676767":
-                    self.run_cmd_cb(f"bash {PATH_MAIN} GiveDaEasterEgg676767")
+                    self.run_cmd_cb(f"bash {PATH_MAIN} GiveMeDaEasterEgg676767")
                     return
                 if ver:
-                    self.run_cmd_cb(f"bash {PATH_MAIN} {cmd_base} --version {ver}{args}")
+                    self.run_cmd_cb(f"bash {PATH_MAIN} {cmd_action} --version {ver}{args}")
         else:
-            self.run_cmd_cb(f"bash {PATH_MAIN} {cmd_base}{args}")
+            self.run_cmd_cb(f"bash {PATH_MAIN} {cmd_action}{args}")
 
     def act_boot_ramdisk(self):
         settings = self.get_settings_cb()
         
-        # 前置检查命令
+        # 按照要求的权重（c8a5check > liter8check > kdfucheck > dfu）拼装前置指令
         pre_checks = []
-        if not settings["skipdfu"]:
-            pre_checks.append(f"bash {PATH_MAIN} dfu")
-        if settings["checkkdfu"]:
-            pre_checks.append(f"bash {PATH_MAIN} kdfucheck")
-        if settings["u8pwn"]:
-            pre_checks.append(f"bash {PATH_MAIN} liter8check")
-        if settings["c8a5check"]:
-            pre_checks.append(f"bash {PATH_MAIN} c8a5check")
+        if settings["c8a5check"]: pre_checks.append(f"bash {PATH_MAIN} c8a5check")
+        if settings["u8pwn"]: pre_checks.append(f"bash {PATH_MAIN} liter8check")
+        if settings["checkkdfu"]: pre_checks.append(f"bash {PATH_MAIN} kdfucheck")
+        if not settings["skipdfu"]: pre_checks.append(f"bash {PATH_MAIN} dfu")
 
-        # boot 参数
-        boot_params = []
-        if settings["kdfu"]: boot_params.append("--kdfu")
-        if settings["proxy"]: boot_params.append("--proxy")
-        boot_args = (" " + " ".join(boot_params)) if boot_params else ""
-
-        boot_cmd = f"bash {PATH_MAIN} boot{boot_args}"
-        full_cmd = " && ".join(pre_checks + [boot_cmd])
+        # 拼装 boot 参数
+        params = []
+        if settings["kdfu"]: params.append("--kdfu")
+        if settings["proxy"]: params.append("--proxy")
+        args = (" " + " ".join(params)) if params else ""
 
         if "—" in self.device_lbl.text():
             dialog = CustomInputDialog("Boot Ramdisk", "No iDevice detected, Is it in recovery/DFU mode?\nPlease specify a system version for creating a ramdisk (e.g. 15.8.8):", self)
             if dialog.exec_() == QDialog.Accepted:
                 ver = dialog.get_text()
                 if ver == "GiveMeDaEasterEgg676767":
-                    self.run_cmd_cb(f"bash {PATH_MAIN} GiveDaEasterEgg676767")
+                    self.run_cmd_cb(f"bash {PATH_MAIN} GiveMeDaEasterEgg676767")
                     return
                 if ver:
-                    # 替换 boot 命令部分插入版本号
-                    final_cmd = full_cmd.replace(f"bash {PATH_MAIN} boot{boot_args}", f"bash {PATH_MAIN} boot --version {ver}{boot_args}")
-                    self.run_cmd_cb(final_cmd)
+                    boot_cmd = f"bash {PATH_MAIN} boot --version {ver}{args}"
+                    full_cmd = " && ".join(pre_checks + [boot_cmd])
+                    self.run_cmd_cb(full_cmd)
         else:
+            boot_cmd = f"bash {PATH_MAIN} boot{args}"
+            full_cmd = " && ".join(pre_checks + [boot_cmd])
             self.run_cmd_cb(full_cmd)
 
 
@@ -626,7 +621,7 @@ class UtilitiesPage(QWidget):
             "Clear NVRAM": {"title": "Clear NVRAM Arguments", "text": "This will be a great choice if you misclicked the erase option 3 times and still don't want an erase.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} clear-nvram"},
             "Get Device Version": {"title": "Get Device Version", "text": "Why did you put it here? It's so stupid, why people wouldn't know their system version?\nContinue anyway?", "red": False, "cmd": f"bash {PATH_SSHRD} get-version"},
             "Fix SSH Connection": {"title": "Fix SSH Connecting Problems", "text": "If you encounter: \nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nTry this. It would delete the ~/.ssh directory, make sure you backed up your SSH keys.\nThis won't fix the kex_change issue btw, it's the device's problem.\nContinue?", "red": False, "cmd": "rm -vrf ./ssh/known_hosts"},
-            "Install Jailbreak (32bit)": {"title": "Install Untethered Jailbreak for 32bit Devices", "text": "This jailbreak will be untethered, but only supports iOS 3.1 - 9.3.4 on 32bit devices (A6 and below).\nIt's basically migrated from Legacy-iOS-Kit, so 99.9% percent is deja vu.\nIf you're using 9.0.x, please STOP. As it may cause BOOTLOOP afterwards.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} legacy-jailbreak"},
+            "Install Jailbreak (32bit)": {"title": "Install Untethered Jailbreak for 32bit Devices", "text": "This jailbreak will be untethered, but only supports iOS 3.1.3 - 9.3.4 on 32bit devices (A6 and below).\nIt's basically migrated from Legacy-iOS-Kit, so 99.9% percent is deja vu.\nIf you're using 9.0.x, please STOP. As it may cause BOOTLOOP afterwards.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} legacy-jailbreak"},
             "Dump Baseband": {"title": "Dump Baseband Files", "text": "This will dump baseband files from your device, but it's only tested on 32bit devices. Continue at your own risk.\nIt won't cause bootloop anywayy...i think?\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} dump-baseband"},
             "Install Jailbreak (64bit)": {"title": "Install 64bit Jailbreak Bootstrap", "text": "If you're using 64bit devices on iOS 7-9, this option will install untethered jailbreak on your device.\nDo not continue if you're A9 or on 9.3.5(6), as it may cause consequences.\nAnd if you're on iOS 7, proceed to [Install Untether (iOS 7)] next.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-bootstrap789"},
             "Install Untether (iOS 7)": {"title": "Untethering Jailbreak on iOS 7", "text": "If you're using an iOS 7 device, this option will install untether files to your device.\nIf not, do NOT continue as it may cause consequences.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-untether7"},

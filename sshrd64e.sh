@@ -43,10 +43,9 @@ error() { echo "${color_R}[ERROR] ${*:-}${color_N}"; }
 # ===== 参数与默认值 =====
 action="build"
 device=""; SELECTION=""; DIRECT_URL=""; IM4M_OVERRIDE=""
-build_only=1; force_build=0; iboot_only=0;
+build_only=1; force_build=0; iboot_only=0; use_proxy=0
 LIVE_DATA=0; WITH_FW=-1; USE_IBSS=0; DRY_RUN=0; LIST_ONLY=0; INTERACTIVE=0
-KERNEL_MODE="patched"; KPF_SET="auto"; SEP=-1; USE_LOGO=0
-LOGO_HOLD_SECS="${LOGO_HOLD_SECS:-3}"
+KERNEL_MODE="patched"; KPF_SET="auto"; SEP=-1; 
 RECOVERY_WAIT_SECS="${RECOVERY_WAIT_SECS:-120}"
 IRECV_CMD_TIMEOUT_SECS="${IRECV_CMD_TIMEOUT_SECS:-30}"
 IRECV_UPLOAD_TIMEOUT_SECS="${IRECV_UPLOAD_TIMEOUT_SECS:-300}"
@@ -69,7 +68,7 @@ options:
   --kpf-set auto|ios17|ios18|ios26|ios27
   --with-fw / --no-fw
   --use-ibss / --live-data / --dry-run
-  --logo / --no-logo / --sep / --no-sep
+  --sep / --no-sep
   --boot              Auto boot after successful build
   --force             Rebuild even if cached bootchain exists
   --iboot-only        Fetch iBoot components (iBSS, iBEC) and send them only, serves for DFU erase 
@@ -98,8 +97,6 @@ while [[ "$#" -gt 0 ]]; do
         --live-data) LIVE_DATA=1 ;;
         --dry-run) DRY_RUN=1 ;;
         --list)    LIST_ONLY=1 ;;
-        --logo)    USE_LOGO=1 ;;
-        --no-logo) USE_LOGO=0 ;;
         --sep)     SEP=1 ;;
         --no-sep)  SEP=0 ;;
         --boot)    build_only=0 ;;
@@ -133,23 +130,9 @@ fi
 nr_expand_inject_ramdisk() {
     local stock_dmg="$1"
     local ssh_tar_gz="$2"
-    local version="$3"
 
     [[ -s "$stock_dmg" ]] || { warn "ramdisk expand: missing $stock_dmg" >&2; return 1; }
     [[ -s "$ssh_tar_gz" ]] || { warn "ramdisk expand: missing $ssh_tar_gz" >&2; return 1; }
-
-    # 解压 .tar.gz → .tar
-    local ssh_tar="${ssh_tar_gz%.gz}"
-    if [[ ! -s "$ssh_tar" ]]; then
-        log "Unpacking $(basename "$ssh_tar_gz")..."
-        gzip -dc "$ssh_tar_gz" > "$ssh_tar"
-    fi
-    [[ -s "$ssh_tar" ]] || { error "Unpack failed: $ssh_tar" >&2; return 1; }
-
-    # 解析版本
-    local major minor
-    major=$(echo "$version" | cut -d. -f1)
-    minor=$(echo "$version" | cut -d. -f2)
 
     local stock_bytes
     if [[ "$(uname)" == 'Darwin' ]]; then
@@ -158,70 +141,50 @@ nr_expand_inject_ramdisk() {
         stock_bytes="$(stat -c%s "$stock_dmg")"
     fi
 
-    # ==========================================
-    # 分支 1：iOS 16.1 及以上 (APFS)
-    # ==========================================
-    if (( major > 16 )) || (( major == 16 && minor >= 1 )); then
-        local apfs_tool="$NR_TOOLS/apfs-tool"
-        [[ -x "$apfs_tool" ]] || { error "missing apfs-tool at $apfs_tool" >&2; return 1; }
+    # 【必修 2】headroom 从 80MB 提到 256MB，下限 384MB
+    # ssh64e.tar.gz 解压后 150~250MB，88MB headroom 必炸
+    local target_bytes=$((stock_bytes + 256 * 1024 * 1024))
+    ((target_bytes < 384 * 1024 * 1024)) && target_bytes=$((384 * 1024 * 1024))
+    local target_mb=$((target_bytes / 1024 / 1024))
 
-        local headroom=$((80 * 1024 * 1024))
-        local max_bytes=$((280 * 1024 * 1024))
-        local target_bytes=$((stock_bytes + headroom))
-        if ((target_bytes < 256 * 1024 * 1024)); then target_bytes=$((256 * 1024 * 1024)); fi
-        if ((target_bytes > max_bytes)); then target_bytes=$max_bytes; fi
-        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 32 * 1024 * 1024)); fi
-        local grow_size=$((target_bytes - stock_bytes))
+    log "ramdisk expand (hdiutil): stock=${stock_bytes} → target=${target_bytes} (${target_mb}m)"
 
-        log "ramdisk expand (APFS/apfs-tool): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
+    # 备份原始文件：hdiutil resize 是 in-place 修改，失败后原 dmg 已被改大
+    cp -p "$stock_dmg" "${stock_dmg}.orig"
 
-        local go=1
-        while [[ $go -ne 0 ]]; do
-            cp "$stock_dmg" "${stock_dmg}.tmp"
-            log "Attempting grow $((grow_size / 1024 / 1024))m..."
-            "$apfs_tool" "${stock_dmg}.tmp" grow "$grow_size"
-            
-            log "Attempting to untar $(basename "$ssh_tar")..."
-            "$apfs_tool" "${stock_dmg}.tmp" untar "$ssh_tar"
-            go=$?
-            
-            if [[ $go -ne 0 ]]; then
-                warn "grow size insufficient, increasing by 20MB..."
-                grow_size=$((grow_size + 20000000))
-                rm -f "${stock_dmg}.tmp"
-            fi
-        done
-        
-        mv -f "${stock_dmg}.tmp" "$stock_dmg"
-        log "ramdisk expand: apfs-tool OK"
-    
-    # ==========================================
-    # 分支 2：iOS 16.0 及以下 (HFS+)
-    # ==========================================
-    else
-        local hfs_tool="$NR_TOOLS/hfsplus"
-        [[ -x "$hfs_tool" ]] || { error "missing hfsplus at $hfs_tool" >&2; return 1; }
-
-        # HFS+ 直接给个足够大的值（比如 210MB），和原脚本保持一致
-        local target_bytes=$((210 * 1024 * 1024))
-        if ((target_bytes <= stock_bytes)); then target_bytes=$((stock_bytes + 50 * 1024 * 1024)); fi
-        local grow_size=$((target_bytes - stock_bytes))
-
-        log "ramdisk expand (HFS+/hfsplus): stock=${stock_bytes} → grow≈$((grow_size / 1024 / 1024))m"
-
-        # 扩容
-        "$hfs_tool" "$stock_dmg" grow "$grow_size" < /dev/null \
-            || { error "hfsplus grow failed" >&2; return 1; }
-
-        # 注入 SSH
-        log "Injecting $(basename "$ssh_tar") via hfsplus..."
-        "$hfs_tool" "$stock_dmg" untar "$ssh_tar" < /dev/null \
-            || { error "hfsplus untar failed" >&2; return 1; }
-
-        log "ramdisk expand: hfsplus OK"
+    # 【必修 3】-size 用 MB 后缀，纯字节数在部分 macOS 版本报 Invalid argument
+    if ! hdiutil resize -size "${target_mb}m" "$stock_dmg" < /dev/null; then
+        mv -f "${stock_dmg}.orig" "$stock_dmg"
+        error "hdiutil resize failed on $stock_dmg" >&2
+        return 1
     fi
 
-    rm -f "$ssh_tar"
+    # 【必修 1】attach 参数顺序：options 在前，image 必须是最后一个 positional
+    local mnt
+    mnt="$(mktemp -d /tmp/nr-ramdisk.XXXXXX)"
+    if ! hdiutil attach -mountpoint "$mnt" -owners off \
+            -imagekey diskimage-class=CRawDiskImage "$stock_dmg" \
+            >/dev/null < /dev/null; then
+        mv -f "${stock_dmg}.orig" "$stock_dmg"
+        rmdir "$mnt" 2>/dev/null || true
+        error "hdiutil attach failed on $stock_dmg" >&2
+        return 1
+    fi
+
+    if ! "$GTAR" -x --no-overwrite-dir -f "$ssh_tar_gz" -C "$mnt/" < /dev/null; then
+        hdiutil detach -force "$mnt" >/dev/null 2>&1 || true
+        rmdir "$mnt" 2>/dev/null || true
+        mv -f "${stock_dmg}.orig" "$stock_dmg"
+        error "gtar extract into ramdisk failed (target too small? ${target_mb}m)" >&2
+        return 1
+    fi
+
+    hdiutil detach -force "$mnt" < /dev/null \
+        || { error "hdiutil detach failed on $mnt" >&2; return 1; }
+    rmdir "$mnt" 2>/dev/null || true
+
+    rm -f "${stock_dmg}.orig"
+    log "ramdisk expand: hdiutil OK"
     return 0
 }
 
@@ -230,10 +193,10 @@ nr_expand_inject_ramdisk() {
 
 nr_chip_for_cpid() {
     case "$1" in
-        0x8020) log "A12" ;;
-        0x8030) log "A13" ;;
-        0x8027) log "A12X" ;;
-        *) warn "unknown" ;;
+        0x8020) echo "A12" ;;
+        0x8030) echo "A13" ;;
+        0x8027) echo "A12X" ;;
+        *)      echo "unknown" ;;
     esac
 }
 
@@ -242,46 +205,6 @@ nr_is_supported_cpid() {
         0x8020|0x8030|0x8027) return 0 ;;
         *) return 1 ;;
     esac
-}
-
-# Native panel WxH for iBoot setpicture fullscreen canvas.
-# Unknown boards fall back to 1170x2532 (common modern phone) — still centered.
-nr_panel_for_board() {
-    case "$1" in
-        # iPhone A12
-        n841ap) log "828 1792" ;;          # XR
-        d321ap) log "1125 2436" ;;         # XS
-        d331ap|d331pap) log "1242 2688" ;; # XS Max
-        # iPhone A13
-        n104ap) log "828 1792" ;;          # 11
-        d421ap) log "1125 2436" ;;         # 11 Pro
-        d431ap) log "1242 2688" ;;         # 11 Pro Max
-        d79ap)  log "750 1334" ;;          # SE 2nd gen
-        # iPad A12 / A12X / A13
-        j210ap|j210aap) log "1536 2048" ;; # iPad mini 5
-        j217ap|j218ap) log "1668 2224" ;;  # iPad Air 3
-        j320ap|j321ap) log "1668 2388" ;;  # iPad Pro 11" 2018
-        j417ap|j418ap) log "2048 2732" ;;  # iPad Pro 12.9" 3rd gen
-        j307ap|j308ap) log "1620 2160" ;;  # iPad 9th gen (A13)
-        *)
-            log "1170 2532" # safe centered fallback
-            return 1
-            ;;
-    esac
-    return 0
-}
-
-# Mark size ~35% of the shorter edge (looks balanced on phones + iPads).
-nr_logo_mark_for_panel() {
-    local w="$1" h="$2"
-    local short="$w"
-    ((h < w)) && short="$h"
-    local mark=$((short * 35 / 100))
-    ((mark < 240)) && mark=240
-    ((mark > 720)) && mark=720
-    # even
-    mark=$((mark - mark % 2))
-    log "$mark"
 }
 
 # ===== 通用函数 =====
@@ -449,58 +372,6 @@ boot_via_usbliter8ctl() {
     kill "$logpid" 2>/dev/null || true
     wait "$logpid" 2>/dev/null || true
     warn "warning: usbliter8ctl boot did not exit; continuing" >&2
-}
-
-# Prefer bootchain/logo.img4 from build; else rebuild for connected panel, then setpicture.
-show_ich_logo_signed() {
-    local mode board cpid w h logo
-    mode="$(irecv_mode)"
-    [[ "$mode" == "Recovery" ]] || {
-        warn "warning: not Recovery — skip logo" >&2
-        return 1
-    }
-
-    logo="$LOGO_IMG4"
-    if [[ -s "$BOOTCHAIN/logo.img4" ]]; then
-        logo="$BOOTCHAIN/logo.img4"
-        log "Logo: using bootchain logo.img4 ($(wc -c <"$logo") bytes)"
-    else
-        board="$(irecv_field MODEL)"
-        cpid="$(irecv_field CPID)"
-        board="${board:-unknown}"
-        cpid="${cpid:-0x8020}"
-        read -r w h <<<"$(nr_panel_for_board "$board")"
-        if nr_panel_for_board "$board" >/dev/null 2>&1; then
-            log "Logo: $board → panel ${w}x${h} (rebuild; no bootchain logo.img4)"
-        else
-            warn "warning: unknown board $board — fallback ${w}x${h}" >&2
-        fi
-        if ! NR_CPID="$cpid" "$ROOT/resources/make_logo.sh" "$board" --out "$BOOTCHAIN/logo.img4"; then
-            warn "error: could not build logo for $board (${w}x${h})" >&2
-            return 1
-        fi
-        logo="$BOOTCHAIN/logo.img4"
-    fi
-    [[ -s "$logo" ]] || {
-        warn "warning: missing logo.img4" >&2
-        return 1
-    }
-
-    log "Setting ICH logo (signed IMG4 + setpicture)..."
-    log "file: $logo ($(wc -c <"$logo") bytes)"
-    if ! irecv -f "$logo"; then
-        warn "error: irecovery -f logo.img4 failed" >&2
-        return 1
-    fi
-    if irecv -c "setpicture 1" \
-        || irecv -c "setpicture" \
-        || irecv -c "setpicture 0"; then
-        log "setpicture OK — hold ${LOGO_HOLD_SECS}s (watch LCD)"
-        sleep "$LOGO_HOLD_SECS"
-        return 0
-    fi
-    warn "error: setpicture failed after signed upload" >&2
-    return 1
 }
 
 fwkey_fetch() {
@@ -952,8 +823,7 @@ build_ramdisk() {
     # --- Expand stock RestoreRamDisk, inject SSH ---
     nr_expand_inject_ramdisk \
         "$WORK/ramdisk.dmg" \
-        "$ROOT/resources/sshtars/ssh64e.tar.gz" \
-        "$VERSION"
+        "$ROOT/resources/sshtars/ssh64e.tar.gz" 
 
     "$IMG4" -i "$WORK/RestoreTrustCache.im4p" -o "$NR_WORK/trustcache.bin"
     rm -rf "$NR_WORK/sshtar"
@@ -1115,17 +985,6 @@ load_ramdisk() {
         rm -rf "$BOOTCHAIN"
     else
 
-        # Black bgcolor matches the fullscreen logo canvas (no white corners).
-        irecv -c "bgcolor 0 0 0" || warn "warning: bgcolor failed (doesn't hurt anything btw)" >&2
-        sleep 1
-
-        if ((USE_LOGO)); then
-            show_ich_logo_signed || {
-                warn "warning: signed logo failed — continuing (use --no-logo next time if screen blanks)" >&2
-                irecv -c "bgcolor 0 0 0" || true
-            }
-        fi
-
         if [[ -f "$BOOTCHAIN/sptm.img4" ]]; then
             log "Sending patched SPTM..."
             irecv -f "$BOOTCHAIN/sptm.img4"
@@ -1276,15 +1135,6 @@ if [[ "$action" == "boot" ]]; then
             error "Usage: $0 boot <version>"
             exit 1
         fi
-
-        # LOGO_IMG4 / WITH_FW 默认值（保留原逻辑）
-        if [[ -z "${LOGO_IMG4:-}" ]]; then
-            if [[ -s "$BOOTCHAIN/logo.img4" ]]; then
-                LOGO_IMG4="$BOOTCHAIN/logo.img4"
-            else
-                LOGO_IMG4="$NR_RESOURCES/logo.img4"
-            fi
-        fi
         if ((WITH_FW < 0)); then
             [[ -f "$BOOTCHAIN/with-fw.enabled" ]] && WITH_FW=1 || WITH_FW=0
         fi
@@ -1309,10 +1159,6 @@ else
         exit 0
     fi
     BOOTCHAIN="$ROOT/sshramdisk/$BOOTCHAIN_NAME"
-    if [[ -z "${LOGO_IMG4:-}" ]]; then
-        [[ -s "$BOOTCHAIN/logo.img4" ]] && LOGO_IMG4="$BOOTCHAIN/logo.img4" \
-                                       || LOGO_IMG4="$NR_RESOURCES/logo.img4"
-    fi
     if ((WITH_FW < 0)); then
         [[ -f "$BOOTCHAIN/with-fw.enabled" ]] && WITH_FW=1 || WITH_FW=0
     fi

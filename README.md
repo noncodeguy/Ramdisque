@@ -1,11 +1,46 @@
 # Ramdisque
 
 -------
-A GUI-based ramdisk tool that supports all BootROM-vulnerable devices.
+
+SSH Ramdisk unified in a graphical user interface form, supports all BootROM-vulnerable devices.
+
+If you encountered any problem(s), please file me an issue on GitHub, it will be solved
+
+## Supported Platforms
+
+Supported Platform: macOS x86_64. Apple silicon users please scroll down.
 
 Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
 
-Supported Platform: macOS x86_64. Apple silicon users please install Rosetta 2 to use it:
+Linux will be supported and distributed as an .AppImage file but NO ETAs. arm64 Linux will never be supported due to lack of demand, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
+
+#### Linux does not support usbliter8 ramdisks (by now). ####
+
+On macOS, you have to copy the application to /Applications because I’m a lazy mfker and I hardcoded the directories lol
+
+## Features
+
+This tool contains:
+
+Basic Ramdisk creating/booting 
+
+SSH session after booting in a new terminal window (only compatible with macOS by now)
+
+DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, file dumping, legacy jailbreak, OTA/Reset disabling...
+
+..and some extra sinister stuffs such as removing Setup.app and disabling thermal monitor. 
+
+## Updating
+
+I will only release the major updates in Releases. If you want to install minor updates/patches, use this command:
+
+```/bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh)```
+
+This would replace some files after updating.
+
+## Dependencies
+
+For apple silicon users, please install Rosetta 2 to use it:
 
 ```softwareupdate --install-rosetta --agree-to-license```
 
@@ -15,15 +50,11 @@ Also Python 3 is needed for all platforms, download and install Python on macOS 
 
 However I recommend Python 3.11 because it's my developing environment, and the choice is yours:
 
-Update your application with this command:
+```curl -sLO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.11.7-macos11.pkg && sudo installer -allowUntrusted -verbose -pkg ./python-3.11.7-macos11.pkg -target /```
 
-```/bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh)"```
+It would be lovely if you've got Homebrew installed already:
 
-This will replace the Ramdisque executable along with some scripts.
-
-Linux & Windows will be supported but NO ETAs. arm64 Linux will never be supported due to lack of demand, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported.
-
-On macOS, you have to copy the application to /Applications because I’m a lazy mfker and I hardcoded the directories lol
+```brew install python@3.11```
 
 ## Tutorial
 More close-up tutorials are in MANUAL.md.  No explicit information will be written here.
@@ -33,7 +64,7 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 ## Structure
 
 ### Code
-
+```
 /
 
 |__ main.sh (GUI wrapper command entry for ramdisk operations)
@@ -87,11 +118,12 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 |    |__ com.apple.MobileAssets.plist
 
 |    |__ com.apple.purplebuddy.plist
+```
 
 ### App
 
 (One thing worth to mention is that shell scripts are existed as files with no suffix [.sh] inside the .app Application.)
-
+```
 /Contents
 
 |__ Info.plist
@@ -119,6 +151,7 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 |    |__ update
 
 |    |__ ... (the same as above)
+```
 
 ## Compiling
 Simply:
@@ -126,6 +159,77 @@ Simply:
 ```git clone https://github.com/noncodeguy/Ramdisque && cd Ramdisque && ./compile.sh```
 
 Make sure you’ve installed PyInstaller via pip to compile.
+
+## For Developers
+
+I've modified the scripts to make them offers a smoother experience on a graphical interface, so the scripts' behaviors changed (A LOT) after my modifications.
+
+Major modifications: Multiple ramdisk caching, ramdisk creation in normal mode, bootchain renamed as [ECID]-[Model]-[Version], and extra arguments.
+
+As for all ramdisk scripts:
+```
+sshrdXX                    (Create the ramdisk when device is in normal mode)
+
+sshrdXX <version>          (Create the ramdisk when device is in recovery/DFU mode - no version can be detected, must be specified)
+
+sshrdXX boot               (Boot existing ramdisk for target device)
+
+sshrdXX <version> boot     (Boot a ramdisk with version specified - if you created multiple ramdisks, please specify it)
+```
+
+sshrd32 Arguments:
+```
+--kdfu                     (Boot ramdisk in kDFU mode - default is on for A5(X), skips iBSS sending)
+
+--c8a5                     (Enables checkm8-a5, skips kDFU branch for A5(X) ramdisks)
+
+--force                    (Force remake ramdisk if the current suitable one exists)
+
+--boot                     (Immediately jumps to boot ramdisk process after creating)
+
+--proxy                    (Enable gh-proxy.org GitHub mirror for Chinese users, 更适合中国宝宝体质)
+
+--iboot                    (Only processes iBSS/iBEC, then send them after DFU pwning - serves for DFU erases)
+```
+
+sshrd64 Arguments:
+
+```
+--force                    (Rebuild even if cached bootchain exists)
+
+--boot                     (Immediately jumps to boot ramdisk process after creating)
+
+--proxy                    (Enable gh-proxy.org GitHub mirror for Chinese users, 更适合中国宝宝体质)
+
+--iboot                    (Only processes iBSS/iBEC, then send them after DFU pwning - serves for DFU erases)
+```
+
+sshrd64e Arguments:
+```
+--url URL                  (Specify direct IPSW URL)
+
+--im4m PATH                (Override IM4M ticket - default is in resources/IM4M_0x80X0)
+
+--kernel stock|patched     (Use stock/patched kernel)
+
+--kpf-set                  (Set KPF to auto or iOS 17 - 27)
+
+--with-fw / --no-fw        ()    
+
+--use-ibss                 (Use iBSS as iBoot component - if the target firmware contains one) 
+
+--dry-run                  (Simulate successful log output)
+
+--sep / --no-sep           (Use/Not use SEP/rsepFirmware)
+
+--boot                     (Auto boot after successful build)
+
+--force                    (Rebuild even if cached bootchain exists)
+
+--iboot-only               (Fetch iBoot components (iBSS, iBEC) and send them only, serves for DFU erase) 
+
+--proxy                    (Enable gh-proxy.org GitHub mirror for Chinese users, 更适合中国宝宝体质)
+```
 
 ## Special Thanks to…
 libimobiledevice — libimobiledevice, libirecovery, iproxy

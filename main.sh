@@ -323,7 +323,13 @@ fi
 if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]; then
     assign_and_run
 
-    if [[ "$is_c8a5" == 1 && ( "$cpid" == "0x8940" || "$cpid" == "0x8942" || "$cpid" == "0x8945" ) ]]; then
+    # A5 / A5X = 0x8940 (S5L8940X) / 0x8942 (S5L8942X) / 0x8945 (S5L8945X)
+    is_a5=0
+    if [[ "$cpid" == "0x8940" || "$cpid" == "0x8942" || "$cpid" == "0x8945" ]]; then
+        is_a5=1
+    fi
+
+    if [[ "$is_c8a5" == 1 && "$is_a5" == 1 ]]; then
         is_kdfu=0
         # 将 --c8a5 加入待传递参数列表
         extra_args+=("--c8a5")
@@ -348,9 +354,17 @@ if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]
         exec_args+=("--force")
     fi
     
-    # 4. 只有 iarch 是 sshrd32 时，才传递 --kdfu
-    if [[ "$is_kdfu" == 1 && "$iarch" == *"sshrd32"* ]]; then
-        exec_args+=("--kdfu")
+    # 4. --kdfu 透传规则：
+    #    - A5(X) 且未走 --c8a5（is_c8a5=0）：强制加 --kdfu，覆盖 is_kdfu 的显式值
+    #    - A5(X) + is_c8a5=1：不加 --kdfu（走 pwnDFU）
+    #    - 非 A5(X)：仅当用户显式传了 --kdfu 时加
+    if [[ "$iarch" == *"sshrd32"* ]]; then
+        if [[ "$is_a5" == 1 && "$is_c8a5" == 0 ]]; then
+            exec_args+=("--kdfu")
+            log "A5(X) device without --c8a5: forcing --kdfu"
+        elif [[ "$is_kdfu" == 1 ]]; then
+            exec_args+=("--kdfu")
+        fi
     fi
     
     # 5. 最后附加所有其他透传参数（如 --proxy 等）
@@ -375,10 +389,10 @@ elif [[ "$action" == "dfu" ]]; then
     gotorec
     gotodfu
 elif [[ "$action" == 'clear' ]]; then
-    rm -rf "$DIR/work" "$DIR/cache" "$DIR/resources/logo_cache"
+    rm -rf "$DIR/work" "$DIR/cache" 
 elif [[ "$action" == "liter8check" ]]; then
     if [[ "$cpid" == '0x8020' ]] || [[ "$cpid" == '0x8030' ]]; then
-    PWNED_LITER8=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
+        PWNED_LITER8=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
         if [[ "$PWNED_LITER8" != *'usbliter8'* ]]; then
             gotorec
             gotodfu
@@ -400,6 +414,30 @@ elif [[ "$action" == "liter8check" ]]; then
     else
         :
     fi
+elif [[ "$action" == "c8a5check" ]]; then
+    if [[ "$cpid" == '0x8940' ]] || [[ "$cpid" == '0x8942' ]] || [[ "$cpid" == '0x8945' ]]; then
+        PWNED_C8A5=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
+        if [[ "$PWNED_C8A5" != *'checkm8'* ]]; then
+            gotorec
+            gotodfu
+            log "Now unplug your device, plug it onto your Arduino with USB host shield"
+            sleep 2
+            log "Wait for the LED light to blink 3 times, then plug back"
+            sleep 2
+            log "Waiting 20s..."
+            sleep 20
+            log "Checking..."
+            PWNED_C8A5=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
+        fi
+        if [[ "$PWNED_C8A5" == *"checkm8"* ]]; then
+            log "PWND: checkm8 - pwning success"
+        else
+            error "Didn't find pwned device, re-pwn and re-click the [Boot Ramdisk] button"
+            exit 1
+        fi
+    else
+        :
+    fi
 elif [[ "$action" == "kdfucheck" ]]; then
     if [[ "$is_kdfu" == '1' && "$iarch" == 'sshrd32' && "$is_c8a5" == '0' ]]; then
         IREC_OUT=$("$BIN"/irecovery -q 2>/dev/null || true)
@@ -407,7 +445,6 @@ elif [[ "$action" == "kdfucheck" ]]; then
         ecid=$(echo "$IREC_OUT" | grep '^ECID:' | cut -d: -f2- | tr -d '[:space:]' || true)
         if [[ -z "$srtg" && -n "$ecid" ]]; then
             log "No SRTG detected, already pwned iBSS, Successfully entered kDFU mode, continuing..."
-            exit 0
         else
             log "Please open [how to use this thing] and read problem 0 in Troubleshooting section, then enter kDFU mode."
             sleep 2
@@ -419,7 +456,7 @@ elif [[ "$action" == "exitrec" ]]; then
     "$BIN/irecovery" -n
 elif [[ "$action" == "erasedfu" ]]; then
     erase_ver="${1:-}"
-    warn "This utility only supports iOS 9 and above. For iOS 8 and below erase, please go to ramdisk utilities."
+    warn "This utility only supports iOS 9 and above. For iOS 8 and below erasings, please go to ramdisk utilities."
     sleep 1
     warn "This will set an 'oblit-inprogress=5' NVRAM argument to trigger a reset."
     if [[ -z "$erase_ver" ]]; then

@@ -54,7 +54,7 @@ while [[ "$#" -gt 0 ]]; do
         --kdfu)       is_kdfu=1 ;;
         --boot)       build_only=0 ;;
         --force)      force_build=1 ;;
-        --iboot-only) iboot_only=1 ;;
+        --iboot)      iboot_only=1 ;;
         --proxy)      use_proxy=1 ;;
         --c8a5)       checkm8_a5=1 ;;
         -*)           echo "Unknown option: $1" >&2; exit 1 ;;
