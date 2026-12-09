@@ -66,58 +66,32 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 ### Code
 ```
 /
-
 |__ main.sh (GUI wrapper command entry for ramdisk operations)
-
 |__ sshrd32.sh (32bit ramdisk)
-
 |__ sshrd64.sh (64bit ramdisk & After-SSH command executor)
-
 |__ sshrd64e.sh (A12/A13 ramdisk)
-
 |__ Ramdisque-Qt5.py (PyQt5-based GUI frontend)
-
 |__ Ramdisque-Tkinter.py (Tkinter-based GUI frontend - deprecated)
-
 |__ compile.sh (Shell script to compile the python script)
-
 |__ update.sh (Update script)
-
 |__ /icons
-
-|    |__ (Icons included in the GUI frontend)
-
+|   |__ (Icons included in the GUI frontend)
 |__ /bin (Only binaries in macOS Application)
-
-|    |__ /Darwin (macOS x86_64 binaries)
-
-|    |__ /Linux (Linux x86_64 binaries)
-
+|   |__ /Darwin (macOS x86_64 binaries)
+|   |__ /Linux (Linux x86_64 binaries)
 |__ /resources
-
-|    |__ /16.4 (Pre-made iBoot files)
-
-|    |__ /patch_32 (Diff files to patch firmware components for 32bit ramdisk)
-
-|    |__ /patch_64e (Python scripts to patch firmware components for usbliter8 ramdisk)
-
-|    |__ /shsh (SHSH2 tickets to personalize IM4M signing tickets for checkm8 ramdisks)
-
-|    |__ /sshtars (Tape archives required to be injected inside the ramdisk to provide basic CLI tools, or jailbreaking)
-
-|    |__ sshtarlist.txt
-
-|    |__ IM4M_0x8020 (IM4M ticket for A12)
-
-|    |__ IM4M_0x8030 (IM4M ticket for A13)
-
-|    |__ ivkey (IV/Key for firmware components)
-
-|    |__ firmwares.json
-
-|    |__ com.apple.MobileAssets.plist
-
-|    |__ com.apple.purplebuddy.plist
+|   |__ /16.4 (Pre-made iBoot files)
+|   |__ /patch_32 (Diff files to patch firmware components for 32bit ramdisk)
+|   |__ /patch_64e (Python scripts to patch firmware components for usbliter8 ramdisk)
+|   |__ /shsh (SHSH2 tickets to personalize IM4M signing tickets for checkm8 ramdisks)
+|   |__ /sshtars (Tape archives required to be injected inside the ramdisk to provide basic CLI tools, or jailbreaking)
+|   |__ sshtarlist.txt
+|   |__ IM4M_0x8020 (IM4M ticket for A12)
+|   |__ IM4M_0x8030 (IM4M ticket for A13)
+|   |__ ivkey (IV/Key for firmware components)
+|   |__ firmwares.json
+|   |__ com.apple.MobileAssets.plist
+|   |__ com.apple.purplebuddy.plist
 ```
 
 ### App
@@ -125,32 +99,18 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 (One thing worth to mention is that shell scripts are existed as files with no suffix [.sh] inside the .app Application.)
 ```
 /Contents
-
 |__ Info.plist
-
 |__ /MacOS
-
 |__ /Frameworks
-
 |__ /_CodeSignature
-
 |__ /Resources
-
-|    |__ icons
-
+|   |__ icons
 |__ /Ramdisk
-
-|    |__ main
-
-|    |__ sshrd32
-
-|    |__ sshrd64
-
-|    |__ sshrd64e
-
-|    |__ update
-
-|    |__ ... (the same as above)
+|   |__ main
+|   |__ sshrd32
+|   |__ sshrd64
+|   |__ sshrd64e
+|   |__ ... (the same as above)
 ```
 
 ## Compiling
@@ -169,26 +129,18 @@ Major modifications: Multiple ramdisk caching, ramdisk creation in normal mode, 
 As for all ramdisk scripts:
 ```
 sshrdXX                    (Create the ramdisk when device is in normal mode)
-
 sshrdXX <version>          (Create the ramdisk when device is in recovery/DFU mode - no version can be detected, must be specified)
-
 sshrdXX boot               (Boot existing ramdisk for target device)
-
 sshrdXX <version> boot     (Boot a ramdisk with version specified - if you created multiple ramdisks, please specify it)
 ```
 
 sshrd32 Arguments:
 ```
 --kdfu                     (Boot ramdisk in kDFU mode - default is on for A5(X), skips iBSS sending)
-
 --c8a5                     (Enables checkm8-a5, skips kDFU branch for A5(X) ramdisks)
-
 --force                    (Force remake ramdisk if the current suitable one exists)
-
 --boot                     (Immediately jumps to boot ramdisk process after creating)
-
 --proxy                    (Enable gh-proxy.org GitHub mirror for Chinese users, 更适合中国宝宝体质)
-
 --iboot                    (Only processes iBSS/iBEC, then send them after DFU pwning - serves for DFU erases)
 ```
 
@@ -196,38 +148,24 @@ sshrd64 Arguments:
 
 ```
 --force                    (Rebuild even if cached bootchain exists)
-
 --boot                     (Immediately jumps to boot ramdisk process after creating)
-
 --proxy                    (Enable gh-proxy.org GitHub mirror for Chinese users, 更适合中国宝宝体质)
-
 --iboot                    (Only processes iBSS/iBEC, then send them after DFU pwning - serves for DFU erases)
 ```
 
 sshrd64e Arguments:
 ```
 --url URL                  (Specify direct IPSW URL)
-
 --im4m PATH                (Override IM4M ticket - default is in resources/IM4M_0x80X0)
-
 --kernel stock|patched     (Use stock/patched kernel)
-
 --kpf-set                  (Set KPF to auto or iOS 17 - 27)
-
---with-fw / --no-fw        ()    
-
+--with-fw / --no-fw        (Specify a firmware component, kpf/kernelcache/...)    
 --use-ibss                 (Use iBSS as iBoot component - if the target firmware contains one) 
-
 --dry-run                  (Simulate successful log output)
-
---sep / --no-sep           (Use/Not use SEP/rsepFirmware)
-
+--sep / --no-sep           (Use/Not use rsepFirmware)
 --boot                     (Auto boot after successful build)
-
 --force                    (Rebuild even if cached bootchain exists)
-
 --iboot-only               (Fetch iBoot components (iBSS, iBEC) and send them only, serves for DFU erase) 
-
 --proxy                    (Enable gh-proxy.org GitHub mirror for Chinese users, 更适合中国宝宝体质)
 ```
 
