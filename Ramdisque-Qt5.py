@@ -533,11 +533,11 @@ class MainPage(QWidget):
     def act_boot_ramdisk(self):
         settings = self.get_settings_cb()
         
-        # 按照要求的权重（c8a5check > liter8check > kdfucheck > dfu）拼装前置指令
+        # 按照新的权重（kdfucheck > c8a5check > liter8check > dfu）拼装前置指令
         pre_checks = []
+        if settings["checkkdfu"]: pre_checks.append(f"bash {PATH_MAIN} kdfucheck")
         if settings["c8a5check"]: pre_checks.append(f"bash {PATH_MAIN} c8a5check")
         if settings["u8pwn"]: pre_checks.append(f"bash {PATH_MAIN} liter8check")
-        if settings["checkkdfu"]: pre_checks.append(f"bash {PATH_MAIN} kdfucheck")
         if not settings["skipdfu"]: pre_checks.append(f"bash {PATH_MAIN} dfu")
 
         # 拼装 boot 参数
@@ -565,10 +565,11 @@ class MainPage(QWidget):
 
 # ================= 第二界面 (Utilities Panel) =================
 class UtilitiesPage(QWidget):
-    def __init__(self, switch_page_callback, run_cmd_cb):
+    def __init__(self, switch_page_callback, run_cmd_cb, get_settings_cb):
         super().__init__()
         self.switch_page_callback = switch_page_callback
         self.run_cmd_cb = run_cmd_cb
+        self.get_settings_cb = get_settings_cb
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(20, 20, 20, 20)
@@ -621,7 +622,7 @@ class UtilitiesPage(QWidget):
             "Clear NVRAM": {"title": "Clear NVRAM Arguments", "text": "This will be a great choice if you misclicked the erase option 3 times and still don't want an erase.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} clear-nvram"},
             "Get Device Version": {"title": "Get Device Version", "text": "Why did you put it here? It's so stupid, why people wouldn't know their system version?\nContinue anyway?", "red": False, "cmd": f"bash {PATH_SSHRD} get-version"},
             "Fix SSH Connection": {"title": "Fix SSH Connecting Problems", "text": "If you encounter: \nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nTry this. It would delete the ~/.ssh directory, make sure you backed up your SSH keys.\nThis won't fix the kex_change issue btw, it's the device's problem.\nContinue?", "red": False, "cmd": "rm -vrf ./ssh/known_hosts"},
-            "Install Jailbreak (32bit)": {"title": "Install Untethered Jailbreak for 32bit Devices", "text": "This jailbreak will be untethered, but only supports iOS 3.1.3 - 9.3.4 on 32bit devices (A6 and below).\nIt's basically migrated from Legacy-iOS-Kit, so 99.9% percent is deja vu.\nIf you're using 9.0.x, please STOP. As it may cause BOOTLOOP afterwards.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} legacy-jailbreak"},
+            "Install Jailbreak (32bit)": {"title": "Install Untethered Jailbreak for 32bit Devices", "text": "This jailbreak will be untethered, but only supports iOS 3.1 - 9.3.4 on 32bit devices (A6 and below).\nIt's basically migrated from Legacy-iOS-Kit, so 99.9% percent is deja vu.\nIf you're using 9.0.x, please STOP. As it may cause BOOTLOOP afterwards.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} jailbreak"},
             "Dump Baseband": {"title": "Dump Baseband Files", "text": "This will dump baseband files from your device, but it's only tested on 32bit devices. Continue at your own risk.\nIt won't cause bootloop anywayy...i think?\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} dump-baseband"},
             "Install Jailbreak (64bit)": {"title": "Install 64bit Jailbreak Bootstrap", "text": "If you're using 64bit devices on iOS 7-9, this option will install untethered jailbreak on your device.\nDo not continue if you're A9 or on 9.3.5(6), as it may cause consequences.\nAnd if you're on iOS 7, proceed to [Install Untether (iOS 7)] next.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-bootstrap789"},
             "Install Untether (iOS 7)": {"title": "Untethering Jailbreak on iOS 7", "text": "If you're using an iOS 7 device, this option will install untether files to your device.\nIf not, do NOT continue as it may cause consequences.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-untether7"},
@@ -703,6 +704,10 @@ class UtilitiesPage(QWidget):
         main_layout.addWidget(back_btn)
 
     def on_btn_clicked(self, btn_text):
+        # 获取 proxy 状态
+        settings = self.get_settings_cb()
+        proxy_arg = " --proxy" if settings["proxy"] else ""
+
         if btn_text in ("Install TrollStore (via Installer)", "Install TrollStore (via Helper)"):
             data = self.actions_data.get(btn_text)
             if data and self.show_custom_message(data["title"], data["text"], data["red"]):
@@ -717,9 +722,9 @@ class UtilitiesPage(QWidget):
                         app = "Tips"
                     
                     if btn_text == "Install TrollStore (via Installer)":
-                        self.run_cmd_cb(f"bash {PATH_SSHRD} install-trollstore-old {app}")
+                        self.run_cmd_cb(f"bash {PATH_SSHRD} install-trollstore-old {app}{proxy_arg}")
                     else:
-                        self.run_cmd_cb(f"bash {PATH_SSHRD} install-trollstore {app}")
+                        self.run_cmd_cb(f"bash {PATH_SSHRD} install-trollstore {app}{proxy_arg}")
             return
 
         if btn_text == "Erase Device (iOS 9+)":
@@ -747,7 +752,11 @@ class UtilitiesPage(QWidget):
             data = self.actions_data.get(btn_text)
             if data:
                 if self.show_custom_message(data["title"], data["text"], data["red"]):
-                    self.run_cmd_cb(data["cmd"])
+                    cmd = data["cmd"]
+                    # 为 Jailbreak 相关的操作加上 proxy 参数
+                    if btn_text in ("Install Jailbreak (32bit)", "Install Jailbreak (64bit)"):
+                        cmd += proxy_arg
+                    self.run_cmd_cb(cmd)
 
     def show_custom_message(self, title, text, is_destructive=False):
         dialog = QDialog(self)
@@ -888,7 +897,7 @@ class SettingsPage(QWidget):
         self.chk_remake.toggled.connect(lambda checked: toggle_config("forceremake", checked))
         main_layout.addWidget(self.chk_remake)
 
-        self.chk_boot_after = QCheckBox("Straight Boot after Building Ramdisk")
+        self.chk_boot_after = QCheckBox("Boot Ramdisk after Successful Build")
         self.chk_boot_after.setStyleSheet(checkbox_style)
         self.chk_boot_after.setFont(checkbox_font)
         self.chk_boot_after.setCursor(Qt.PointingHandCursor)
@@ -1014,7 +1023,7 @@ class RamdisqueWindow(QWidget):
         layout.addWidget(self.stacked_widget)
 
         self.main_page = MainPage(self.show_utilities, self.show_settings, self.run_command, self.get_settings)
-        self.utils_page = UtilitiesPage(self.show_main, self.run_command)
+        self.utils_page = UtilitiesPage(self.show_main, self.run_command, self.get_settings)
         self.settings_page = SettingsPage(self.show_main)
 
         self.stacked_widget.addWidget(self.main_page)

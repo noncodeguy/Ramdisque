@@ -79,16 +79,24 @@ fi
 # ===== boot 模式专用：从 sshramdisk 目录推断 workdir =====
 WORK_FROM_CANDIDATE=""
 if [[ "$action" == "boot" ]]; then
+    # 先尝试从当前连接的设备获取 version / device
+    if [[ -z "$version" ]] && "$BIN/ideviceinfo" -k ProductVersion >/dev/null 2>&1; then
+        version=$("$BIN/ideviceinfo" -k ProductVersion)
+        device=$("$BIN/ideviceinfo" -k ProductType)
+        log "boot: detected connected device: $device on iOS $version"
+    fi
+
     candidate=""
     if [[ -n "$version" ]]; then
         candidate=$(ls -dt "$OUT"/*"-${version}" 2>/dev/null | head -1)
     fi
     if [[ -z "$candidate" ]]; then
-        candidate=$(ls -dt "$OUT"/*/ 2>/dev/null | head -1)
-        candidate="${candidate%/}"
+        error "Cannot determine which ramdisk to boot under $OUT."
+        error "Connect the device in normal mode, or pass <version>: ./sshrd32 boot <version>"
+        exit 1
     fi
-    [[ -z "$candidate" || ! -d "$candidate" ]] && \
-        error "No ramdisk found under $OUT. Build first, or pass <version>."
+    [[ -d "$candidate" ]] || \
+        error "No ramdisk found under $OUT matching version $version. Build first."
 
     base=$(basename "$candidate")
     log "boot: auto-selected workdir -> $base"

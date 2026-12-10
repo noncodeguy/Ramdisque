@@ -28,7 +28,7 @@ SSH session after booting in a new terminal window (only compatible with macOS b
 
 DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, file dumping, legacy jailbreak, OTA/Reset disabling...
 
-..and some extra sinister stuffs such as removing Setup.app and disabling thermal monitor. 
+..and some extra sinister stuffs such as MobileGestalt Bypass (WIP), removing Setup.app and disabling thermal monitor. 
 
 ## Updating
 
@@ -36,7 +36,7 @@ I will only release the major updates in Releases. If you want to install minor 
 
 ```/bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh)```
 
-This would replace some files after updating.
+This would replace some files (for macOS)/download latest AppImage (for Linux) after updating.
 
 ## Dependencies
 

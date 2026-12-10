@@ -73,15 +73,49 @@ ERR_HANDLER () {
     fi
 }
 
+# ===== 设备节点探测 =====
+# 优先从 mount 输出反查（mount_filesystems 已挂载，最可靠），
+# 其次按"新→旧"顺序 test -e 候选。
+
+nr_detect_system_partition() {
+    "${SSH_CMD[@]}" '
+        dev=$(mount 2>/dev/null | awk "/on \/mnt1 / {print \$1; exit}")
+        if [ -z "$dev" ]; then
+            for c in /dev/disk1s1 /dev/disk0s1s1 /dev/disk0s1; do
+                [ -e "$c" ] && dev="$c" && break
+            done
+        fi
+        echo "$dev"
+    ' | tr -d '\r'
+}
+
+nr_detect_data_partition() {
+    "${SSH_CMD[@]}" '
+        dev=$(mount 2>/dev/null | awk "/on \/mnt2 / {print \$1; exit}")
+        if [ -z "$dev" ]; then
+            for c in /dev/disk1s2 /dev/disk0s1s2 /dev/disk0s2s1 /dev/disk0s2; do
+                [ -e "$c" ] && dev="$c" && break
+            done
+        fi
+        echo "$dev"
+    ' | tr -d '\r'
+}
+
+nr_detect_blob_device() {
+    "${SSH_CMD[@]}" '
+        for c in /dev/rdisk2 /dev/rdisk1 /dev/rdisk0; do
+            [ -e "$c" ] && echo "$c" && break
+        done
+    ' | tr -d '\r'
+}
+
 device_send_rdtar() {
-    log "Sending and extracting $1"
+    echo_text "Sending and extracting $1"
     if [[ $2 == "gz" ]]; then
-        cp $jelbrek/$1.gz .
-        gzip -d $1.gz
-        cat $1 | "${SSH_CMD[@]}" "tar -xvf - -C /mnt1"
+        gzip -dc "$1.gz" | "${SSH_CMD[@]}" "tar -xvf - -C /mnt1"
         return
     fi
-    cat $jelbrek/$1 | "${SSH_CMD[@]}" "tar -xvf - -C /mnt1"
+    cat "$1" | "${SSH_CMD[@]}" "tar -xvf - -C /mnt1"
 }
 
 file_extract() {
@@ -268,132 +302,6 @@ ver_le() {
     return 0
 }
 
-device_jailbreak_confirm() {
-    local device_vers=$("${SSH_CMD[@]}" "sw_vers -productVersion")
-    local device_type=$("${SSH_CMD[@]}" "ls / | grep iP" | tr -d '\r' | head -n 1)
-    local device_vers_maj=$(echo "$device_vers" | cut -d. -f1)
-    local device_vers_min=$(echo "$device_vers" | cut -d. -f2)
-
-    case $device_type in
-        # === S5L8900 系列 (proc=1) ===
-        iPhone1,1) model="m68ap"; proc="1" ;;
-        iPhone1,2) model="n82ap"; proc="1" ;;
-        iPod1,1)   model="n45ap"; proc="1" ;;
-
-        # === S5L8720 / 8920 / 8922 / A4 系列 (proc=4) ===
-        iPhone2,1) model="n88ap"; proc="4" ;;   
-        iPhone3,1) model="n90ap"; proc="4" ;;
-        iPhone3,2) model="n90bap"; proc="4" ;;
-        iPhone3,3) model="n92ap"; proc="4" ;;
-        iPhone4,1) model="n94ap"; proc="4" ;;   
-        iPod2,1)  model="n72ap"; proc="4" ;;
-        iPod3,1)  model="n18ap"; proc="4" ;;
-        iPod4,1)  model="n81ap"; proc="4" ;;
-        iPad1,1)  model="k48ap"; proc="4" ;;
-
-        # === A5 / A5X 系列 (proc=5) ===
-        iPad2,1) model="k93ap";  proc="5" ;;
-        iPad2,2) model="k94ap";  proc="5" ;;
-        iPad2,3) model="k95ap";  proc="5" ;;
-        iPad2,4) model="k93aap"; proc="5" ;;
-        iPad2,5) model="p105ap"; proc="5" ;;   
-        iPad2,6) model="p106ap"; proc="5" ;;   
-        iPad2,7) model="p107ap"; proc="5" ;;   
-        iPad3,1) model="j1ap";   proc="5" ;;
-        iPad3,2) model="j2ap";   proc="5" ;;
-        iPad3,3) model="j2aap";  proc="5" ;;
-        iPod5,1) model="n78ap";  proc="5" ;;
-
-        # === A6 / A6X 系列 (proc=6) ===
-        iPhone5,1) model="n41ap"; proc="6" ;;
-        iPhone5,2) model="n42ap"; proc="6" ;;
-        iPhone5,3) model="n48ap"; proc="6" ;;
-        iPhone5,4) model="n49ap"; proc="6" ;;
-        iPad3,4)   model="p101ap"; proc="6" ;;
-        iPad3,5)   model="p102ap"; proc="6" ;;
-        iPad3,6)   model="p103ap"; proc="6" ;;
-
-        *) error "Device $device is not supported." ;;
-    esac
-
-    log "Checking if your device and version is supported..."
-    log "Please read the message below:"
-    if [[ $proc == 1 ]]; then
-        warn "If you jailbreak with this option (ramdisk method), you will not be able to Bootlace (a tool for dualbooting Android on legacy devices) or other similar tools."
-        warn "You might have to use Custom IPSW method to jailbreak if you want to use Bootlace." 
-    elif [[ $proc == 6 && $OS == "linux" ]]; then
-        print "* Note: It would be better to jailbreak using sideload or custom IPSW methods for A6 devices on Linux."
-    fi
-    if [[ $proc == 1 && $device_vers == "4.2.1" ]] ||
-       [[ $device == "iPod3,1" && $device_vers_maj == 6 ]] ||
-       [[ $device == "iPod4,1" && $device_vers_maj == 7 ]]; then
-        warn "Jailbreaking using the ramdisk method is not supported for the $device_type on iOS $device_vers."
-        sleep 2
-    fi
-    if [[ $device_vers_maj == 7 ]]; then
-        warn "You will encounter issues when jailbreaking 7.x with ramdisk method, particularly baseband issues."
-        sleep 2
-    fi
-    if [[ $proc == 5 || $proc == 6 ]]; then
-        case $device_vers in
-            6.1.[3456] )
-                print "* For this version, Aquila on Windows/Mac can also be used instead of this option."
-                print "* https://ios.cfw.guide/installing-aquila/"
-                print "* Sideloading aquila-app is also an option, especially if on Linux."
-                print "* https://github.com/LukeZGD/aquila-app"
-            ;;
-        esac
-        if [[ $platform == "linux" ]]; then
-            case $device_vers in
-                [689].* | 10.* ) print "* Note: If you need to sideload, you can use Legacy iOS Kit's \"Sideload IPA\" option.";;
-            esac
-        fi
-    fi
-    case $device_vers in
-        7.0* )
-            print "* For this version, use Aquila on Windows/Mac to jailbreak your device."
-            print "* https://ios.cfw.guide/installing-aquila/"
-            print "* Sideloading EverPwnage is also an option, especially if on Linux."
-            print "* https://github.com/LukeZGD/EverPwnage"
-            sleep 5
-        ;;
-        10.* )
-            print "* For this version, use socket to jailbreak your device."
-            print "* https://github.com/staturnzz/socket"
-            pause
-            return
-        ;;
-        [7654]* | 3.2* | 3.1.3 )
-            if [[ $device_type == "iPhone2,1" && $device_vers == "3.1.3" ]]; then
-                warn "To jailbreak iOS 3.x for the 3GS, make sure your device is restored with Legacy iOS Kit's \"Restore/Downgrade\" first."
-                print "* If you have not done this, do not continue."
-            fi
-        ;;
-        3.[10]* )
-            if [[ $device_type == "iPhone2,1" ]]; then
-                warn "To jailbreak iOS 3.x for the 3GS, make sure your device is restored with Legacy iOS Kit's \"Restore/Downgrade\" first."
-                print "* If you have not done this, do not continue."
-            else
-                warn "This version ($device_vers) is not supported for jailbreaking with ramdisk method."
-                print "* Supported versions are: 3.1.3 to 9.3.4"
-                exit
-            fi
-        ;;
-        * )
-            warn "This version ($device_vers) is not supported for jailbreaking with ramdisk method."
-            print "* Supported versions are: 3.1.3 to 9.3.4"
-            exit
-        ;;
-    esac
-    echo
-    print "* Before continuing, make sure that your device does not have a jailbreak yet."
-    print "* No data will be lost, but please back up your data just in case."
-    sleep 2
-    print "Waiting 10s..."
-    sleep 10
-
-}
-
 # ===== help =====
 if [ "$version" = "-h" ] || [ "$version" = "--help" ] || [ "$version" = "help" ]; then
     echo_text "Basic usage:"
@@ -440,39 +348,166 @@ if [ "$1" = 'clean' ]; then
     fi
     exit
 elif [ "$1" = 'jailbreak' ]; then
-    vers=$("${SSH_CMD[@]}" "sw_vers -productVersion")
-    build=$("${SSH_CMD[@]}" "sw_vers -buildVersion")
-    device_type=$("${SSH_CMD[@]}" "ls / 2>/dev/null | grep -E '^i(Phone|Pod|Pad)[0-9]+,[0-9]+$' | head -n 1 | tr -d '\r'")
-    jb="resources/sshtars/jailbreak/"
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
 
+    vers=$("${SSH_CMD[@]}" "sw_vers -productVersion" | tr -d '\r')
+    build=$("${SSH_CMD[@]}" "sw_vers -buildVersion" | tr -d '\r')
+    device_type=$("${SSH_CMD[@]}" \
+        'for f in /iPhone* /iPod* /iPad*; do [ -f "$f" ] && echo "${f#/}" && break; done' \
+        | tr -d '\r')
+    vers_maj=${vers%%.*}
+
+    printf '[DEBUG] vers=%s build=%s device_type=%s\n' "$vers" "$build" "$device_type" >&2
+
+    # ===== 完整机型 → model / proc =====
     case $device_type in
+        # === S5L8900 系列 (proc=1) ===
+        iPhone1,1) model="m68ap"; proc="1" ;;
+        iPhone1,2) model="n82ap"; proc="1" ;;
+        iPod1,1)   model="n45ap"; proc="1" ;;
+
+        # === S5L8720 / 8920 / 8922 / A4 系列 (proc=4) ===
+        iPhone2,1) model="n88ap"; proc="4" ;;
+        iPhone3,1) model="n90ap"; proc="4" ;;
+        iPhone3,2) model="n90bap"; proc="4" ;;
+        iPhone3,3) model="n92ap"; proc="4" ;;
+        iPhone4,1) model="n94ap"; proc="4" ;;
+        iPod2,1)  model="n72ap"; proc="4" ;;
+        iPod3,1)  model="n18ap"; proc="4" ;;
+        iPod4,1)  model="n81ap"; proc="4" ;;
+        iPad1,1)  model="k48ap"; proc="4" ;;
+
         # === A5 / A5X 系列 (proc=5) ===
         iPad2,1) model="k93ap";  proc="5" ;;
         iPad2,2) model="k94ap";  proc="5" ;;
         iPad2,3) model="k95ap";  proc="5" ;;
         iPad2,4) model="k93aap"; proc="5" ;;
-        iPad2,5) model="p105ap"; proc="5" ;;   
-        iPad2,6) model="p106ap"; proc="5" ;;   
-        iPad2,7) model="p107ap"; proc="5" ;;   
+        iPad2,5) model="p105ap"; proc="5" ;;
+        iPad2,6) model="p106ap"; proc="5" ;;
+        iPad2,7) model="p107ap"; proc="5" ;;
         iPad3,1) model="j1ap";   proc="5" ;;
         iPad3,2) model="j2ap";   proc="5" ;;
         iPad3,3) model="j2aap";  proc="5" ;;
         iPod5,1) model="n78ap";  proc="5" ;;
-        *) echo_error "Device $device is not supported." ;;
+
+        # === A6 / A6X 系列 (proc=6) ===
+        iPhone5,1) model="n41ap"; proc="6" ;;
+        iPhone5,2) model="n42ap"; proc="6" ;;
+        iPhone5,3) model="n48ap"; proc="6" ;;
+        iPhone5,4) model="n49ap"; proc="6" ;;
+        iPad3,4)   model="p101ap"; proc="6" ;;
+        iPad3,5)   model="p102ap"; proc="6" ;;
+        iPad3,6)   model="p103ap"; proc="6" ;;
+
+        *) echo_error "Device '${device_type}' is not supported."; exit 1 ;;
     esac
 
-    device_jailbreak_confirm
-
-    echo_text "$device_type is on iOS $vers-$build"
-
-    if [[ -z "$(ls resources/sshtars | grep -q jailbreak)" ]]; then
-        echo_text "Getting jailbreak resources..."
-        curl -LO --progress-bar https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/resources/sshtars/jelbrek.tar.xz
-        mv jelbrek.tar.xz resources/sshtars/jelbrek.tar.xz
-        echo_text "Unzipping file..."
-        tar Jxvf "resources/sshtars/jelbrek.tar.xz" 
-        rm -f jelbrek.tar.xz
+    # ===== 版本兼容性警告 =====
+    echo_text "Checking if your device and version is supported..."
+    echo_text "Please read the message below:"
+    if [[ $proc == 1 ]]; then
+        echo_warn "If you jailbreak with this option (ramdisk method), you will not be able to Bootlace (a tool for dualbooting Android on legacy devices) or other similar tools."
+        echo_warn "You might have to use Custom IPSW method to jailbreak if you want to use Bootlace."
+    elif [[ $proc == 6 && "$(uname)" = 'Linux' ]]; then
+        echo_text "* Note: It would be better to jailbreak using sideload or custom IPSW methods for A6 devices on Linux."
     fi
+    if [[ $proc == 1 && $vers == "4.2.1" ]] ||
+       [[ $device_type == "iPod3,1" && $vers_maj == 6 ]] ||
+       [[ $device_type == "iPod4,1" && $vers_maj == 7 ]]; then
+        echo_warn "Jailbreaking using the ramdisk method is not supported for the $device_type on iOS $vers."
+        sleep 2
+    fi
+    if [[ $vers_maj == 7 ]]; then
+        echo_warn "You will encounter issues when jailbreaking 7.x with ramdisk method, particularly baseband issues."
+        sleep 2
+    fi
+    if [[ $proc == 5 || $proc == 6 ]]; then
+        case $vers in
+            6.1.[3456] )
+                echo_text "* For this version, Aquila on Windows/Mac can also be used instead of this option."
+                echo_text "* https://ios.cfw.guide/installing-aquila/"
+                echo_text "* Sideloading aquila-app is also an option, especially if on Linux."
+                echo_text "* https://github.com/LukeZGD/aquila-app"
+            ;;
+        esac
+        if [[ "$(uname)" = 'Linux' ]]; then
+            case $vers in
+                [689].* | 10.* ) echo_text "* Note: If you need to sideload, you can use Legacy iOS Kit's \"Sideload IPA\" option.";;
+            esac
+        fi
+    fi
+    case $vers in
+        7.0* )
+            echo_text "* For this version, use Aquila on Windows/Mac to jailbreak your device."
+            echo_text "* https://ios.cfw.guide/installing-aquila/"
+            echo_text "* Sideloading EverPwnage is also an option, especially if on Linux."
+            echo_text "* https://github.com/LukeZGD/EverPwnage"
+            sleep 5
+        ;;
+        10.* )
+            echo_text "* For this version, use socket to jailbreak your device."
+            echo_text "* https://github.com/staturnzz/socket"
+            read -r -p "Press Enter to continue..." _dummy
+            exit 0
+        ;;
+        [7654]* | 3.2* | 3.1.3 )
+            if [[ $device_type == "iPhone2,1" && $vers == "3.1.3" ]]; then
+                echo_warn "To jailbreak iOS 3.x for the 3GS, make sure your device is restored with Legacy iOS Kit's \"Restore/Downgrade\" first."
+                echo_text "* If you have not done this, do not continue."
+            fi
+        ;;
+        3.[10]* )
+            if [[ $device_type == "iPhone2,1" ]]; then
+                echo_warn "To jailbreak iOS 3.x for the 3GS, make sure your device is restored with Legacy iOS Kit's \"Restore/Downgrade\" first."
+                echo_text "* If you have not done this, do not continue."
+            else
+                echo_warn "This version ($vers) is not supported for jailbreaking with ramdisk method."
+                echo_text "* Supported versions are: 3.1.3 to 9.3.4"
+                exit 1
+            fi
+        ;;
+        * )
+            echo_warn "This version ($vers) is not supported for jailbreaking with ramdisk method."
+            echo_text "* Supported versions are: 3.1.3 to 9.3.4"
+            exit 1
+        ;;
+    esac
+    echo
+    echo_text "* Before continuing, make sure that your device does not have a jailbreak yet."
+    echo_text "* No data will be lost, but please back up your data just in case."
+    sleep 2
+    echo_text "Waiting 10s..."
+    sleep 10
+
+    # 统一用 $DIR 绝对路径，不依赖 pwd
+    # ===== Jailbreak 资源：$DIR/resources 下检查/下载/解压 =====
+    JB_ROOT="$SCRIPT_DIR/resources"
+    JB_DIR="$JB_ROOT/jailbreak"            # tar 解压后的实际目录名（不是 jelbrek）
+    JB_TAR="$JB_ROOT/jelbrek.tar.xz"
+
+    if [ ! -d "$JB_DIR" ]; then
+        echo_text "Getting jailbreak resources..."
+        mkdir -p "$JB_ROOT"
+        curl -L --progress-bar -o "$JB_TAR" \
+            "$proxy/noncodeguy/Ramdisque/main/resources/sshtars/jelbrek.tar.xz" \
+            || { echo_error "download failed"; exit 1; }
+
+        echo_text "Unzipping file..."
+        tar Jxvf "$JB_TAR" -C "$JB_ROOT" \
+            || { echo_error "extract failed"; exit 1; }
+
+        rm -f "$JB_TAR"
+    fi
+
+    jb="$JB_DIR/"
+    jelbrek="$JB_DIR"
     echo_text "Jailbreak resources downloaded"
 
     if [[ -n $("${SSH_CMD[@]}" "ls /mnt1/bin/bash 2>/dev/null") ]]; then
@@ -530,7 +565,6 @@ elif [ "$1" = 'jailbreak' ]; then
     fi
     echo_text "Nice, iOS $vers is compatible."
 
-    local otherfreeze
     if [[ $device_type == "iPhone2,1" && $vers == "4.3"* ]]; then
         otherfreeze=1
     fi
@@ -578,7 +612,7 @@ elif [ "$1" = 'jailbreak' ]; then
     case $vers in
         [43].* )
             echo_text "fstab"
-            local fstab="fstab_new" # disk0s2s1 data
+            fstab="fstab_new" # disk0s2s1 data
             if [[ $device_type == "iPhone1,1" || $device_type == "iPhone1,2" || $device_type == "iPod1,1" || $device_type == "iPod2,1" ]]; then
                 fstab="fstab_old" # disk0s2 data
             fi
@@ -608,7 +642,6 @@ elif [ "$1" = 'jailbreak' ]; then
     if [[ $otherfreeze == 1 ]]; then
         # 4.3.x 3gs'es have little free space in rootfs. workaround: extract an older strap that takes less space
         device_send_rdtar $jb/freeze5.tar gz
-        rm $jb/freeze5.tar.gz
     else
         device_send_rdtar $jb/freeze.tar gz
     fi
@@ -677,15 +710,20 @@ elif [ "$1" = 'dump-blobs' ]; then
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
-    version=$("${SSH_CMD[@]}" "sw_vers -productVersion")
-    version=${version%%.*}
     if [ "$version" -ge 16 ]; then
-        device=rdisk2
         echo_text "If your device is on 16.0+, it is recommended to use Legacy iOS Kit to dump fully useful blobs (in NORMAL mode via OpenSSH, not Ramdisk), go here for more details: https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Saving-onboard-SHSH-blobs-of-current-iOS-version"
-    else
-        device=rdisk1
     fi
-    "${SSH_CMD[@]}" "cat /dev/$device" | dd of=dump.raw bs=256 count=$((0x4000))
+    BLOB_DEV=$(nr_detect_blob_device)
+    if [ -z "$BLOB_DEV" ]; then
+        echo_error "No /dev/rdisk device found on device"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    echo_text "Blob source: $BLOB_DEV"
+    "${SSH_CMD[@]}" "cat $BLOB_DEV" | dd of=dump.raw bs=256 count=$((0x4000))
     "$bin"/img4tool --convert -s userdata/shsh2/"$(date '+%Y-%m-%d_%H-%M-%S')".shsh2 dump.raw
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
@@ -830,7 +868,17 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     serial_number=$("${SSH_CMD[@]}" "/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
-    "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s1 /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+    SYS_DEV=$(nr_detect_system_partition)
+    if [ -z "$SYS_DEV" ]; then
+        echo_error "Cannot find system partition device"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    echo_text "System partition: $SYS_DEV"
+    "${SSH_CMD[@]}" "/sbin/mount_hfs $SYS_DEV /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
     "${SCP_CMD[@]}" root@127.0.0.1:/mnt1/System/Library/CoreServices/SystemVersion.plist . || true
     if [ ! -s SystemVersion.plist ]; then
         echo_error "Failed to mount filesystems as HFS+, probably iOS 10.3+, run ./sshrd --backup-activation"
@@ -859,7 +907,10 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         fi
         mkdir -p userdata/activation_records/$serial_number
         "${SSH_CMD[@]}" "/usr/libexec/seputil --load /mnt1/usr/standalone/firmware/sep-firmware.img4 || true"
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"; then
             "${SCP_CMD[@]}" "root@127.0.0.1:/mnt2/containers/Data/System/*/Library/activation_records/*_record.plist" userdata/activation_records/$serial_number > /dev/null 2>&1 || true
         else
@@ -911,7 +962,10 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         echo_warn "On 9.3.x activation_record.plist won't be recognized, you will need to hacktivate the device later, do not proceed if this is not what you expected"
         echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit"
         sleep 10
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"; then
             "${SSH_CMD[@]}" "mv -v /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist /mnt2/mobile/Media || true"
         else
@@ -939,7 +993,10 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         fi
         exit
     elif [ "$device_major" -eq 9 ] && [ "$device_minor" -lt 3 ] || [ "$device_major" -eq 8 ]; then
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/mobile/Library/mad/activation_records/*_record.plist"; then
             "${SSH_CMD[@]}" "mv -v /mnt2/mobile/Library/mad/activation_records/*_record.plist /mnt2/mobile/Media || true"
         else
@@ -967,7 +1024,10 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         fi
         exit
     elif [ "$device_major" -eq 7 ]; then
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/root/Library/Lockdown/activation_records/*_record.plist"; then
             "${SSH_CMD[@]}" "mv -v /mnt2/root/Library/Lockdown/activation_records/*_record.plist /mnt2/mobile/Media || true"
         else
@@ -1082,7 +1142,17 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     serial_number=$("${SSH_CMD[@]}" "/usr/sbin/ioreg -l | grep IOPlatformSerialNumber | sed 's/.*IOPlatformSerialNumber\" = \"\(.*\)\"/\1/' | cut -d '\"' -f4")
-    "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s1 /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+    SYS_DEV=$(nr_detect_system_partition)
+    if [ -z "$SYS_DEV" ]; then
+        echo_error "Cannot find system partition device"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    echo_text "System partition: $SYS_DEV"
+    "${SSH_CMD[@]}" "/sbin/mount_hfs $SYS_DEV /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
     "${SCP_CMD[@]}" root@127.0.0.1:/mnt1/System/Library/CoreServices/SystemVersion.plist . || true
     if [ ! -s SystemVersion.plist ]; then
         echo_error "Failed to mount filesystems as HFS+, probably iOS 10.3+, run ./sshrd --restore-activation"
@@ -1108,7 +1178,10 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
             exit
         fi
         "${SSH_CMD[@]}" "/usr/libexec/seputil --load /mnt1/usr/standalone/firmware/sep-firmware.img4 || true"
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         "${SSH_CMD[@]}" "/usr/bin/plutil -key CacheExtra -key a6vjPkzcRjrsXmniFsm0dg -true /mnt2/mobile/Library/Caches/com.apple.MobileGestalt.plist"    # Automatically hacktivate due to 10.0-10.1.1 not recognizing activation_record.plist
         if [ ! -s userdata/activation_records/$serial_number/*_record.plist ]; then
             echo_error "activation_record.plist not found"
@@ -1152,7 +1225,10 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
     elif [ "$device_major" -eq 9 ] && [ "$device_minor" -eq 3 ]; then
         echo_warn "On 9.3.x activation_record.plist won't be recognized, to hacktivate device, add key a6vjPkzcRjrsXmniFsm0dg in CacheExtra item in com.apple.MobileGestalt.plist"
         sleep 3
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/mobile/Media/*_record.plist"; then
             "${SSH_CMD[@]}" "cd /mnt2/containers/Data/System/*/Library/internal; mkdir -p ../activation_records"
             "${SSH_CMD[@]}" "mv -vf /mnt2/mobile/Media/*_record.plist /mnt2/containers/Data/System/*/Library/activation_records"
@@ -1188,7 +1264,10 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         fi
         exit
     elif ([ "$device_major" -eq 8 ] && [ "$device_minor" -ge 3 ]) || ([ "$device_major" -eq 9 ] && [ "$device_minor" -lt 3 ]); then
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/mobile/Media/*_record.plist"; then
             "${SSH_CMD[@]}" "mkdir -p /mnt2/mobile/Library/mad/activation_records"
             "${SSH_CMD[@]}" "mv -vf /mnt2/mobile/Media/*_record.plist /mnt2/mobile/Library/mad/activation_records"
@@ -1226,7 +1305,10 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         echo_warn "Restoring activation_record.plist through SSH ramdisk is not supported on 64-bit iOS 7.0-8.2, which will cause bootloop, and DO NOT do this manually! Only com.apple.commcenter.device_specific_nobackup.plist and IC-Info.sisv will be restored"
         echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit"
         sleep 10
-        "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+        DATA_DEV=$(nr_detect_data_partition)
+        [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+        echo_text "Data partition: $DATA_DEV"
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $DATA_DEV /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
         if "${SSH_CMD[@]}" "test -f /mnt2/mobile/Media/com.apple.commcenter.device_specific_nobackup.plist"; then
             "${SSH_CMD[@]}" "mv -vf /mnt2/mobile/Media/com.apple.commcenter.device_specific_nobackup.plist /mnt2/wireless/Library/Preferences"
             "${SSH_CMD[@]}" "chmod 600 /mnt2/wireless/Library/Preferences/com.apple.commcenter.device_specific_nobackup.plist"
@@ -1326,8 +1408,11 @@ elif [ "$1" = 'dump-disk0s1s1' ]; then
         exit
     fi
     echo_text "Dumping /dev/disk0s1s1, this will take several minutes"
+    SYS_DEV=$(nr_detect_system_partition)
+    [ -z "$SYS_DEV" ] && { echo_error "Cannot find system partition device"; exit 1; }
+    echo_text "System partition: $SYS_DEV"
     "${SSH_CMD[@]}" "/sbin/umount /mnt1 > /dev/null 2>&1 || true"
-    "${SSH_CMD[@]}" "dd if=/dev/disk0s1s1 bs=64k | gzip -1 -" | dd of=userdata/disk/disk0s1s1_$serial_number.gz bs=64k
+    "${SSH_CMD[@]}" "dd if=$SYS_DEV bs=64k | gzip -1 -" | dd of=userdata/disk/disk0s1s1_$serial_number.gz bs=64k
     echo_text "/dev/disk0s1s1 dumped as userdata/disk/disk0s1s1_$serial_number.gz"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
@@ -1353,8 +1438,11 @@ elif [ "$1" = 'restore-disk0s1s1' ]; then
         exit
     fi
     echo_text "Restoring /dev/disk0s1s1, this will take several minutes"
+    SYS_DEV=$(nr_detect_system_partition)
+    [ -z "$SYS_DEV" ] && { echo_error "Cannot find system partition device"; exit 1; }
+    echo_text "System partition: $SYS_DEV"
     "${SSH_CMD[@]}" "/sbin/umount /mnt1 > /dev/null 2>&1 || true"
-    dd if=userdata/disk/disk0s1s1_$serial_number.gz bs=64k | "${SSH_CMD[@]}" "gzip -d | dd of=/dev/disk0s1s1 bs=64k"
+    dd if=userdata/disk/disk0s1s1_$serial_number.gz bs=64k | "${SSH_CMD[@]}" "gzip -d | dd of=$SYS_DEV bs=64k"
     echo_text "userdata/disk/disk0s1s1_$serial_number.gz restored to device"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
@@ -1381,8 +1469,11 @@ elif [ "$1" = 'dump-disk0s1s2' ]; then
         exit
     fi
     echo_text "Dumping /dev/disk0s1s2, this will take a long time"
+    DATA_DEV=$(nr_detect_data_partition)
+    [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+    echo_text "Data partition: $DATA_DEV"
     "${SSH_CMD[@]}" "/sbin/umount /mnt2 > /dev/null 2>&1 || true"
-    "${SSH_CMD[@]}" "dd if=/dev/disk0s1s2 bs=64k | gzip -1 -" | dd of=userdata/disk/disk0s1s2_$serial_number.gz bs=64k
+    "${SSH_CMD[@]}" "dd if=$DATA_DEV bs=64k | gzip -1 -" | dd of=userdata/disk/disk0s1s2_$serial_number.gz bs=64k
     echo_text "/dev/disk0s1s2 dumped as userdata/disk/disk0s1s2_$serial_number.gz"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
@@ -1407,9 +1498,11 @@ elif [ "$1" = 'restore-disk0s1s2' ]; then
         fi
         exit
     fi
-    echo_text "Restoring /dev/disk0s1s2, this will take a long time"
+    DATA_DEV=$(nr_detect_data_partition)
+    [ -z "$DATA_DEV" ] && { echo_error "Cannot find data partition device"; exit 1; }
+    echo_text "Data partition: $DATA_DEV"
     "${SSH_CMD[@]}" "/sbin/umount /mnt2 > /dev/null 2>&1 || true"
-    dd if=userdata/disk/disk0s1s2_$serial_number.gz bs=64k | "${SSH_CMD[@]}" "gzip -d | dd of=/dev/disk0s1s2 bs=64k"
+    dd if=userdata/disk/disk0s1s2_$serial_number.gz bs=64k | "${SSH_CMD[@]}" "gzip -d | dd of=$DATA_DEV bs=64k"
     echo_text "userdata/disk/disk0s1s2_$serial_number.gz restored to device"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
@@ -1428,7 +1521,17 @@ elif [ "$1" = 'brute-force' ]; then
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
-    "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s1 /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+    SYS_DEV=$(nr_detect_system_partition)
+    if [ -z "$SYS_DEV" ]; then
+        echo_error "Cannot find system partition device"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    echo_text "System partition: $SYS_DEV"
+    "${SSH_CMD[@]}" "/sbin/mount_hfs $SYS_DEV /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
     "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
     "${SCP_CMD[@]}" root@127.0.0.1:/mnt1/System/Library/CoreServices/SystemVersion.plist . || true
     device_build_version=$(grep -A1 '<key>ProductBuildVersion</key>' SystemVersion.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
@@ -1505,7 +1608,7 @@ elif [ "$1" = 'reset' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
-elif [[ "$1" == 'erase-setup' ]]; then
+elif [ "$1" = 'erase-setup' ]; then
     echo_warn "This feature is only for hello screen devices, on iOS 10+ the device will be erased, and on iOS 11.3+ system snapshot will be renamed to orig-fs, proceed at your own risk"
     echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit"
     sleep 10
@@ -1519,11 +1622,22 @@ elif [[ "$1" == 'erase-setup' ]]; then
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     ramdisk_version=$("${SSH_CMD[@]}" "sw_vers -productVersion")
     ramdisk_major_version=${ramdisk_version%%.*}
-    if [ "$ramdisk_major_version" -ge 16 ]; then
-        system_partition="/dev/disk1s1"
+
+    # 优先看 /mnt1 是否已挂载（mount_filesystems 可能已经挂好）
+    if "${SSH_CMD[@]}" "test -f /mnt1/System/Library/CoreServices/SystemVersion.plist"; then
+        system_partition=$(nr_detect_system_partition)
     else
-        system_partition="/dev/disk0s1s1"
+        system_partition=$(nr_detect_system_partition)
+        if [ -z "$system_partition" ]; then
+            echo_error "Cannot find system partition device"
+            killall iproxy > /dev/null 2>&1 || true
+            if [ "$(uname)" = 'Linux' ]; then
+                sudo killall usbmuxd > /dev/null 2>&1 || true
+            fi
+            exit 1
+        fi
     fi
+    echo_text "System partition: $system_partition"
     if ! "${SSH_CMD[@]}" "test -f /mnt1/System/Library/CoreServices/SystemVersion.plist"; then
         "${SSH_CMD[@]}" "/sbin/mount_apfs "$system_partition" /mnt1 || true"
     fi
@@ -1567,7 +1681,7 @@ elif [[ "$1" == 'erase-setup' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'disable-otareset' ]]; then
+elif [ "$1" = 'disable-otareset' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1589,7 +1703,7 @@ elif [[ "$1" == 'disable-otareset' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'disable-ota' ]]; then
+elif [ "$1" == 'disable-ota' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1611,7 +1725,7 @@ elif [[ "$1" == 'disable-ota' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'disable-reset' ]]; then
+elif [ "$1" = 'disable-reset' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1631,7 +1745,7 @@ elif [[ "$1" == 'disable-reset' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'disable-thermalmonitord' ]]; then
+elif [ "$1" == 'disable-thermalmonitord' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1651,7 +1765,7 @@ elif [[ "$1" == 'disable-thermalmonitord' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'remove-icloud' ]]; then
+elif [ "$1" == 'remove-icloud' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1669,7 +1783,7 @@ elif [[ "$1" == 'remove-icloud' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'skip-setup' ]]; then
+elif [ "$1" = 'skip-setup' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1688,7 +1802,7 @@ elif [[ "$1" == 'skip-setup' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'update-time' ]]; then
+elif [ "$1" = 'update-time' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1702,7 +1816,7 @@ elif [[ "$1" == 'update-time' ]]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" == 'clear-nvram' ]]; then
+elif [ "$1" = 'clear-nvram' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -1728,11 +1842,22 @@ elif [ "$1" = 'get-version' ]; then
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     ramdisk_version=$("${SSH_CMD[@]}" "sw_vers -productVersion")
     ramdisk_major_version=${ramdisk_version%%.*}
-    if [ "$ramdisk_major_version" -ge 16 ]; then
-        system_partition="/dev/disk1s1"
+
+    # 优先看 /mnt1 是否已挂载（mount_filesystems 可能已经挂好）
+    if "${SSH_CMD[@]}" "test -f /mnt1/System/Library/CoreServices/SystemVersion.plist"; then
+        system_partition=$(nr_detect_system_partition)
     else
-        system_partition="/dev/disk0s1s1"
+        system_partition=$(nr_detect_system_partition)
+        if [ -z "$system_partition" ]; then
+            echo_error "Cannot find system partition device"
+            killall iproxy > /dev/null 2>&1 || true
+            if [ "$(uname)" = 'Linux' ]; then
+                sudo killall usbmuxd > /dev/null 2>&1 || true
+            fi
+            exit 1
+        fi
     fi
+    echo_text "System partition: $system_partition"
     if ! "${SSH_CMD[@]}" "test -f /mnt1/System/Library/CoreServices/SystemVersion.plist"; then
         "${SSH_CMD[@]}" "/sbin/mount_apfs "$system_partition" /mnt1 || true"
     fi
@@ -1765,7 +1890,17 @@ elif [ "$1" = 'reset-78' ]; then
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
-    "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s1 /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+    SYS_DEV=$(nr_detect_system_partition)
+    if [ -z "$SYS_DEV" ]; then
+        echo_error "Cannot find system partition device"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    echo_text "System partition: $SYS_DEV"
+    "${SSH_CMD[@]}" "/sbin/mount_hfs $SYS_DEV /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
     "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
     "${SCP_CMD[@]}" root@127.0.0.1:/mnt1/System/Library/CoreServices/SystemVersion.plist . || true
     device_build_version=$(grep -A1 '<key>ProductBuildVersion</key>' SystemVersion.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
@@ -1799,10 +1934,9 @@ elif [ "$1" = 'install-trollstore' ]; then
     echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit"
     sleep 10
     echo_text "Checking TrollStore.tar..."
-    istrollstoretargood=$(ls resources/sshtars | grep TrollStore.tar)
-    if [[ -z "$istrollstoretargood" ]]; then
+    if [[ -z "$(ls resources/sshtars | grep TrollStore.tar)" ]]; then
         echo_text "Didn't find TrollStore.tar, downloading..."
-        curl -LO --progress-bar https://raw.githubusercontent.com/iPh0ne4s/SSHRD_Script/main/resources/TrollStore.tar
+        curl -LO --progress-bar "$proxy/noncodeguy/Ramdisque/main/resources/sshtars/TrollStore.tar"
         mv TrollStore.tar resources/sshtars/TrollStore.tar
     fi
     echo_text "Target app: ${trollstore_app}.app"
@@ -1835,18 +1969,26 @@ elif [ "$1" = 'install-trollstore' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
-elif [[ "$1" = 'dump-baseband' ]]; then
+elif [ "$1" = 'dump-baseband' ]; then
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     bb="Mav5"
     root="/mnt1/"
     root2="/"
     temp="/mnt2/tmp"
-    log "Getting device version..."
+    echo_text "Getting device version..."
     device_vers=$("${SSH_CMD[@]}" "sw_vers -productVersion")
     case $deviceid in
         iPhone4,1 ) bb="Trek";;
         iPhone5,[34] ) bb="Mav7Mav8";;
     esac
-    log "Creating baseband.tar"
+    echo_text "Creating baseband.tar"
     case $device_vers in
         5* ) "${SCP_CMD[@]}" root@127.0.0.1:${root}usr/standalone/firmware/$bb-personalized.zip .;;
         6* ) "${SCP_CMD[@]}" root@127.0.0.1:${root}usr/local/standalone/firmware/Baseband/$bb/$bb-personalized.zip .;;
@@ -1877,9 +2019,21 @@ elif [[ "$1" = 'dump-baseband' ]]; then
         cp usr/local/standalone/firmware/Baseband/$bb/$bb-personalized.zip usr/standalone/firmware
     fi
     tar -cvf baseband-$device_ecid.tar usr
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
 elif [ "$1" = 'install-bootstrap789' ]; then
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     jelbrek="$SCRIPT_DIR/resources/sshtars/jailtars"
-    log "Please read the message below:"
+    echo_text "Please read the message below:"
     warn "This will install the jailbreak bootstrap with Cydia/Melder installed to your device."
     warn "Do NOT continue if your device is not a 64-bit device on iOS 7/8/9! Also do this at your own risk."
     warn "You might also need your device to be freshly restored/erased and never booted for this to work."
@@ -1891,8 +2045,9 @@ elif [ "$1" = 'install-bootstrap789' ]; then
     case $device_vers in
         [789].* ) :;;
         * )
-            log "iOS version does not seem to be in the supported range. Cannot continue."
-            continue
+            echo_text "iOS version does not seem to be in the supported range. Cannot continue."
+            "${SSH_CMD[@]}" "reboot"
+            exit 0
         ;;
     esac
     cp resources/sshtars/jailtars/freeze.tar.gz .
@@ -1921,17 +2076,30 @@ elif [ "$1" = 'install-bootstrap789' ]; then
     esac
     "${SSH_CMD[@]}" "cd /mnt1; mv private/var/mobile/Library/Preferences/com.apple.springboard.plist private; rm -r private/var/*; touch .cydia_no_stash"
     "${SSH_CMD[@]}" "cd /mnt2; ln -s /private/lib; cd mobile/Library/Preferences; rm -f com.apple.springboard.plist; ln -s /private/com.apple.springboard.plist; /usr/sbin/chown 501:501 com.apple.springboard.plist"
-    log "Installing bootstrap done."
-    log "If your device is iOS 7 on A7 (iPhone 5s/iPad mini 2/3 or iPad Air 1), stay connected, proceed to install Untether."
+    echo_text "Installing bootstrap done."
+    echo_text "If your device is iOS 7 on A7 (iPhone 5s/iPad mini 2/3 or iPad Air 1), stay connected, proceed to install Untether."
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
 elif [ "$1" = 'install-untether7' ]; then
-    log "Please read the message below:"
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
+    echo_text "Please read the message below:"
     warn "This will install the iOS 7 untether for your device and iOS version. Make sure that bootstrap is already installed."
     warn "Do NOT continue if your device is not on iOS 7! Also do this at your own risk."
     device_vers=$("${SSH_CMD[@]}" "sw_vers -productVersion")
     "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s1 /mnt1"
     if [[ $device_vers != "7."* ]]; then
-        log "iOS version does not seem to be in the supported range. Cannot continue."
-        continue
+        echo_text "iOS version does not seem to be in the supported range. Cannot continue."
+        "${SSH_CMD[@]}" "reboot"
+        exit 0
     fi
     case $device_vers in
         "7.1"* ) untether="panguaxe.tar";;
@@ -1939,8 +2107,20 @@ elif [ "$1" = 'install-untether7' ]; then
         "7.0"* ) untether="evasi0n7-untether.tar";;
     esac
     cat $jelbrek/$untether | "${SSH_CMD[@]}" -p 2222 root@127.0.0.1 "tar -xf - -C /mnt1"
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
 elif [ "$1" = 'install-openssh' ]; then
-    log "Please read the message below:"
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
+    echo_text "Please read the message below:"
     warn "This will install files for OpenSSH to your device. Make sure that your device is jailbroken, and filesystems are already mounted."
     warn "Do NOT continue if your device is not jailbroken. Also do this at your own risk."
     # A6 devices and below if/else codeblock
@@ -1953,7 +2133,11 @@ elif [ "$1" = 'install-openssh' ]; then
     if (( device_proc <= 6 )); then
         cat $jelbrek/sshdeb.tar | "${SSH_CMD[@]}" "tar -xf - -C /mnt1"
     fi
-    log "Done."
+    echo_text "Done."
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
 elif [ "$1" = 'boot' ]; then
     if [ ! -d sshramdisk ] || [ -z "$(find sshramdisk -maxdepth 1 -mindepth 1 -type d 2>/dev/null)" ]; then
         echo_error "Please create an SSH ramdisk first!"

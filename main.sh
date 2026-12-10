@@ -344,9 +344,11 @@ if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]
         exec_args+=("boot")
     fi
     
-    # 2. 把版本号紧跟在后面
+    # 2. 把版本号紧跟在后面（优先用 --version，其次用自动检测的 VERSION）
     if [[ -n "$version" ]]; then
         exec_args+=("$version")
+    elif [[ -n "$VERSION" ]]; then
+        exec_args+=("$VERSION")
     fi
     
     # 3. 如果是 make-force，自动加上 --force-build
