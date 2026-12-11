@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """
 iboot_patchfinder.py — Universal iBoot/iBSS/iBEC patchfinder for A12/A13.
 

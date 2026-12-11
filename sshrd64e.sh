@@ -348,7 +348,7 @@ boot_via_usbliter8ctl() {
     local tmp logpid
     tmp="$(mktemp -t usbliter8ctl-boot.XXXXXX)"
     log "usbliter8ctl boot $(basename "$image")"
-    python3.11 "$USBLITER8CTL" boot "$image" >"$tmp" 2>&1 &
+    python3 "$USBLITER8CTL" boot "$image" >"$tmp" 2>&1 &
     logpid=$!
     for _ in $(seq 1 25); do
         if ! kill -0 "$logpid" 2>/dev/null; then
@@ -384,7 +384,7 @@ fwkey_fetch() {
     mkdir -p "$cache_dir"
 
     if [[ -s "$cache_file" ]]; then
-        if python3.11 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file" 2>/dev/null; then
+        if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file" 2>/dev/null; then
             echo "fwkey: using cached $cache_file" >&2
             printf '%s\n' "$cache_file"
             return 0
@@ -401,7 +401,7 @@ fwkey_fetch() {
         return 1
     fi
 
-    if ! python3.11 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file.tmp" 2>/dev/null; then
+    if ! python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file.tmp" 2>/dev/null; then
         echo "fwkey: invalid JSON from $url" >&2
         rm -f "$cache_file.tmp"
         return 1
@@ -435,7 +435,7 @@ decrypt_im4p() {
     local fwkey_out=""
 
     if fwkey_json="$(fwkey_fetch "$PRODUCT" "$BUILD")"; then
-        if fwkey_out="$(python3.11 "$fwkey_py" "$fwkey_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
+        if fwkey_out="$(python3 "$fwkey_py" "$fwkey_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
             :
         else
             warn "$json_key: LIK key lookup failed: $fwkey_out"
@@ -446,7 +446,7 @@ decrypt_im4p() {
     if [[ -z "$fwkey_out" ]]; then
         local local_json="$NR_RESOURCES/firmwares.json"
         if [[ -f "$local_json" ]]; then
-            if fwkey_out="$(python3.11 "$fwkey_py" "$local_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
+            if fwkey_out="$(python3 "$fwkey_py" "$local_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
                 :
             else
                 warn "$json_key: local firmwares.json lookup failed: $fwkey_out"
@@ -491,7 +491,7 @@ decrypt_im4p() {
 }
 
 # ===== 工具检查 =====
-for tool in "$IRECOVERY" "$PZB" "$IMG4" "$GTAR" "$TC" "$JQ" curl ipsw python3.11; do
+for tool in "$IRECOVERY" "$PZB" "$IMG4" "$GTAR" "$TC" "$JQ" curl ipsw python3; do
     if [[ "$tool" == */* ]]; then
         [[ -x "$tool" ]] || { error "missing required tool: $tool" >&2; exit 1; }
     else
@@ -598,7 +598,7 @@ build_ramdisk() {
         )
     fi
 
-    MANIFEST_INFO="$(python3.11 "$NR_PATCH/parse_manifest.py" "$MANIFEST" "$MODEL")"
+    MANIFEST_INFO="$(python3 "$NR_PATCH/parse_manifest.py" "$MANIFEST" "$MODEL")"
 
     manifest_path() {
         awk -F= -v key="$1" '$1 == key { print substr($0, length(key) + 2); exit }' \
@@ -758,8 +758,8 @@ build_ramdisk() {
 
     # --- 统一解密与打补丁 ---
     decrypt_im4p "$WORK/iBEC.im4p" "$WORK/iBEC.raw" "iBEC"
-    python3.11 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBEC.raw" "$OUT/iBEC.patched.raw" --mode ibec
-    python3.11 "$NR_PATCH/finalize_iboot.py" \
+    python3 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBEC.raw" "$OUT/iBEC.patched.raw" --mode ibec
+    python3 "$NR_PATCH/finalize_iboot.py" \
         --stock "$WORK/iBEC.raw" \
         --input "$OUT/iBEC.patched.raw" \
         --output "$OUT/iBoot.patched.bin" \
@@ -767,8 +767,8 @@ build_ramdisk() {
 
     if ((USE_IBSS)); then
         decrypt_im4p "$WORK/iBSS.im4p" "$WORK/iBSS.raw" "iBSS"
-        python3.11 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBSS.raw" "$OUT/iBSS.patched.raw" --mode ibss
-        python3.11 "$NR_PATCH/finalize_iboot.py" \
+        python3 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBSS.raw" "$OUT/iBSS.patched.raw" --mode ibss
+        python3 "$NR_PATCH/finalize_iboot.py" \
             --stock "$WORK/iBSS.raw" \
             --input "$OUT/iBSS.patched.raw" \
             --output "$BOOTCHAIN/iBSS.patched.bin" \
@@ -808,13 +808,13 @@ build_ramdisk() {
 
     if ((HAS_SPTM)); then
         decrypt_im4p "$WORK/SPTM.im4p" "$WORK/SPTM.raw" "SPTM"
-        python3.11 "$NR_PATCH/sptm_patchfinder.py" "$WORK/SPTM.raw" "$OUT/SPTM.patched.raw"
+        python3 "$NR_PATCH/sptm_patchfinder.py" "$WORK/SPTM.raw" "$OUT/SPTM.patched.raw"
         "$IMG4" -i "$OUT/SPTM.patched.raw" -o "$BOOTCHAIN/sptm.img4" -A -T sptm -M "$IM4M"
         log "patched SPTM"
     fi
     if ((HAS_TXM)); then
         decrypt_im4p "$WORK/TXM.im4p" "$WORK/TXM.raw" "TXM"
-        python3.11 "$NR_PATCH/txm_patchfinder.py" "$WORK/TXM.raw" "$OUT/TXM.patched.raw"
+        python3 "$NR_PATCH/txm_patchfinder.py" "$WORK/TXM.raw" "$OUT/TXM.patched.raw"
         "$IMG4" -i "$OUT/TXM.patched.raw" -o "$BOOTCHAIN/txm.img4" -A -T trst -M "$IM4M" \
             || "$IMG4" -i "$OUT/TXM.patched.raw" -o "$BOOTCHAIN/txm.img4" -A -M "$IM4M"
         log "patched TXM"
@@ -852,12 +852,12 @@ build_ramdisk() {
     wrap_kernel() {
         local raw_path="$1"
         local output_path="$2"
-        python3.11 "$NR_PATCH/wrap_kernel.py" \
+        python3 "$NR_PATCH/wrap_kernel.py" \
             "$raw_path" "$WORK/KernelCache.im4p" "$output_path" "$IM4M"
     }
 
     wrap_kernel "$WORK/kernelcache.raw" "$BOOTCHAIN/kernelcache.img4.stock"
-    python3.11 "$NR_PATCH/apply_kernel_patches.py" \
+    python3 "$NR_PATCH/apply_kernel_patches.py" \
         "$WORK/kernelcache.raw" \
         --output "$OUT/kernelcache.patched.raw" \
         --kpf-set "$KPF_SET" \
@@ -903,7 +903,7 @@ build_ramdisk() {
     fi
 
     PREFLIGHT=(
-        python3.11 "$NR_PATCH/preflight.py"
+        python3 "$NR_PATCH/preflight.py"
         --bootchain "$BOOTCHAIN"
         --stock-iboot "$WORK/iBEC.raw"
         --expected-board "$MODEL"
@@ -954,7 +954,7 @@ load_ramdisk() {
         #   ctl boot iBSS → irecovery iBEC → go → Recovery payloads
         log "Sending iBSS → iBEC (Option B; usbliter8ctl)..."
         if [[ -n "${USBLITER8CTL:-}" && -f "$USBLITER8CTL" ]]; then
-            python3.11 "$USBLITER8CTL" boot "$BOOTCHAIN/iBSS.patched.bin" || true
+            python3 "$USBLITER8CTL" boot "$BOOTCHAIN/iBSS.patched.bin" || true
         else
             "$USBLITER8_BOOT" "$BOOTCHAIN/iBSS.patched.bin"
         fi

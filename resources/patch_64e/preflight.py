@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """Validate SSHRD bootchain artifacts before DFU upload."""
 
 from __future__ import annotations

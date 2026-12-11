@@ -211,19 +211,19 @@ assign_and_run() {
             # ---- A7 及以下 ----
             0x8900|0x8720|0x8920|0x8922|0x8930|0x8940|0x8942|0x8945|0x8947|0x8950|0x8955)
                 log "A7-or-older (CPID $cpid) → sshrd32"
-                iarch="$DIR/sshrd32"
+                iarch="$DIR/sshrd32.sh"
                 return
                 ;;
             # ---- A8 - A11 ----
             0x8960|0x7000|0x7001|0x8000|0x8001|0x8003|0x8010|0x8011|0x8012|0x8015)
                 log "A8–A11 (CPID $cpid) → sshrd64"
-                iarch="$DIR/sshrd64"
+                iarch="$DIR/sshrd64.sh"
                 return
                 ;;
             # ---- A12 / A13 ----
             0x8020|0x8030)
                 log "A12/A13 (CPID $cpid) → sshrd64e"
-                iarch="$DIR/sshrd64e"
+                iarch="$DIR/sshrd64e.sh"
                 return
                 ;;
             # ---- A12X / A12Z ----
@@ -249,15 +249,15 @@ assign_and_run() {
         case "$archsort" in
             32)  
                 log "32bit → sshrd32"
-                iarch="$DIR/sshrd32"
+                iarch="$DIR/sshrd32.sh"
                 ;;
             64)  
                 log "64bit → sshrd64"
-                iarch="$DIR/sshrd64"
+                iarch="$DIR/sshrd64.sh"
                 ;;
             64e) 
                 log "arm64e → sshrd64e"
-                iarch="$DIR/sshrd64e"
+                iarch="$DIR/sshrd64e.sh"
                 ;;
             *)
                 error "Unknown CPU architecture."
@@ -360,10 +360,10 @@ if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]
     #    - A5(X) 且未走 --c8a5（is_c8a5=0）：强制加 --kdfu，覆盖 is_kdfu 的显式值
     #    - A5(X) + is_c8a5=1：不加 --kdfu（走 pwnDFU）
     #    - 非 A5(X)：仅当用户显式传了 --kdfu 时加
-    if [[ "$iarch" == *"sshrd32"* ]]; then
+    if [[ "$iarch" == *"sshrd32.sh"* ]]; then
         if [[ "$is_a5" == 1 && "$is_c8a5" == 0 ]]; then
             exec_args+=("--kdfu")
-            log "A5(X) device without --c8a5: forcing --kdfu"
+            log "A5(X) device without checkm8-a5: forcing kDFU"
         elif [[ "$is_kdfu" == 1 ]]; then
             exec_args+=("--kdfu")
         fi
@@ -474,7 +474,7 @@ elif [[ "$action" == "erasedfu" ]]; then
     if ! ver_ge "$erase_ver" "9.0"; then
         error "DFU erase via 'oblit-inprogress' is ONLY supported on iOS 9.0 and later."
         error "Your specified version is $erase_ver."
-        error "For iOS 8 and below, please use iTunes, Finder, or 'sshrd64 reset78' via Ramdisk."
+        error "For iOS 8 and below, please use iTunes, Finder, or [Erase Device (iOS 8-)] via Ramdisk."
         exit 1
     fi
     # ===

@@ -39,6 +39,9 @@ updateDarwin() {
     log "Welcome to Ramdisque update script! This script will download and copy the new files into your application."
     sleep 2
     log "Please make sure that the application is placed in /Applications and isn't running right now as it would replace the Ramdisque application binary."
+    log "Waiting 5s...If you're still running a task and can't quit, press Ctrl + C"
+    warn "Killing Ramdisque..."
+    killall Ramdisque
     useproxy
     input "Continue with an Enter"
     read -s

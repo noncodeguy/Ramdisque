@@ -1,7 +1,7 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """Live iBoot version from a connected DFU/Recovery device (pymobiledevice3).
 
-  python3.11 scripts/check_iboot_version.py
+  python3 scripts/check_iboot_version.py
 
 Needs: pip install pymobiledevice3
 """
@@ -28,7 +28,7 @@ def main() -> int:
         from pymobiledevice3.exceptions import IRecvNoDeviceConnectedError
         from pymobiledevice3.irecv import IRecv
     except ImportError:
-        print("install: python3.11 -m pip install --user pymobiledevice3", file=sys.stderr)
+        print("install: python3 -m pip install --user pymobiledevice3", file=sys.stderr)
         return 1
 
     try:

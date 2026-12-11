@@ -21,14 +21,15 @@ else:
 
 PIC_DIR = "/Applications/Ramdisque.app/Contents/Resources"
 
-os.system(f"chmod +x {BASE_DIR}/main 2>/dev/null")
-os.system(f"chmod +x {BASE_DIR}/sshrd64 2>/dev/null")
-os.system(f"chmod +x {BASE_DIR}/sshrd32 2>/dev/null")
-os.system(f"chmod +x {BASE_DIR}/sshrd64e 2>/dev/null")
+os.system(f"chmod +x {BASE_DIR}/main.sh 2>/dev/null")
+os.system(f"chmod +x {BASE_DIR}/sshrd64.sh 2>/dev/null")
+os.system(f"chmod +x {BASE_DIR}/sshrd32.sh 2>/dev/null")
+os.system(f"chmod +x {BASE_DIR}/sshrd64e.sh 2>/dev/null")
+os.system(f"chmod +x {BASE_DIR}/sshcommande.sh 2>/dev/null")
 
-PATH_SSHRD = f"{BASE_DIR}/sshrd64"
+PATH_COMMAND = f"{BASE_DIR}/sshcommand.sh"
 PATH_SSHRAMDISK = f"{BASE_DIR}/sshramdisk"
-PATH_MAIN = f"{BASE_DIR}/main"
+PATH_MAIN = f"{BASE_DIR}/main.sh"
 
 # ================= 自定义输入弹窗 =================
 class CustomInputDialog(QDialog):
@@ -373,49 +374,7 @@ class MainPage(QWidget):
         
         root.addWidget(w2)
 
-        w4 = QWidget()
-        w4.setFixedHeight(110)
-        
-        btn_l2 = QPushButton("Manage Ramdisks", w4)
-        btn_l2.setGeometry(110, 20, 180, 24)
-        btn_l2.setFont(self.btn_font)
-        btn_l2.setCursor(Qt.PointingHandCursor)
-        btn_l2.setStyleSheet(self.btn_style)
-        btn_l2.clicked.connect(lambda: subprocess.Popen(["open", PATH_SSHRAMDISK]))
-
-        icon2 = QLabel(w4)
-        icon2.setPixmap(QPixmap(f"{PIC_DIR}/icons/2.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        icon2.setGeometry(30, 20, 60, 60)
-        icon2.raise_()
-
-        text_l2 = QLabel("Manage created custom ramdisks\nin 'sshramdisk' folder, good for\ncleaning up caches.", w4)
-        text_l2.setFont(text_font)
-        text_l2.setStyleSheet("color: #E0E0E0;")
-        text_l2.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        text_l2.setWordWrap(True)
-        text_l2.setGeometry(110, 48, 180, 60)
-
-        btn_r2 = QPushButton("Settings", w4)
-        btn_r2.clicked.connect(self.show_settings_cb)
-        btn_r2.setGeometry(390, 20, 180, 24)
-        btn_r2.setFont(self.btn_font)
-        btn_r2.setCursor(Qt.PointingHandCursor)
-        btn_r2.setStyleSheet(self.btn_style)
-
-        icon5 = QLabel(w4)
-        icon5.setPixmap(QPixmap(f"{PIC_DIR}/icons/5.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        icon5.setGeometry(310, 20, 60, 60)
-        icon5.raise_()
-
-        text_r2 = QLabel("Settings to control acts on how to create or boot ramdisks, and more included.", w4)
-        text_r2.setFont(text_font)
-        text_r2.setStyleSheet("color: #E0E0E0;")
-        text_r2.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        text_r2.setWordWrap(True)
-        text_r2.setGeometry(390, 48, 180, 60)
-        
-        root.addWidget(w4)
-
+        # ===== 第二排 (原第三排) =====
         w6 = QWidget()
         w6.setFixedHeight(110)
         
@@ -459,8 +418,52 @@ class MainPage(QWidget):
         
         root.addWidget(w6)
 
+        # ===== 第三排 (原第二排) =====
+        w4 = QWidget()
+        w4.setFixedHeight(110)
+        
+        btn_l2 = QPushButton("Manage Ramdisks", w4)
+        btn_l2.setGeometry(110, 20, 180, 24)
+        btn_l2.setFont(self.btn_font)
+        btn_l2.setCursor(Qt.PointingHandCursor)
+        btn_l2.setStyleSheet(self.btn_style)
+        btn_l2.clicked.connect(lambda: subprocess.Popen(["open", PATH_SSHRAMDISK]))
+
+        icon2 = QLabel(w4)
+        icon2.setPixmap(QPixmap(f"{PIC_DIR}/icons/2.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon2.setGeometry(30, 20, 60, 60)
+        icon2.raise_()
+
+        text_l2 = QLabel("Manage created custom ramdisks\nin 'sshramdisk' folder, good for\ncleaning up caches.", w4)
+        text_l2.setFont(text_font)
+        text_l2.setStyleSheet("color: #E0E0E0;")
+        text_l2.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_l2.setWordWrap(True)
+        text_l2.setGeometry(110, 48, 180, 60)
+
+        btn_r2 = QPushButton("Settings", w4)
+        btn_r2.clicked.connect(self.show_settings_cb)
+        btn_r2.setGeometry(390, 20, 180, 24)
+        btn_r2.setFont(self.btn_font)
+        btn_r2.setCursor(Qt.PointingHandCursor)
+        btn_r2.setStyleSheet(self.btn_style)
+
+        icon5 = QLabel(w4)
+        icon5.setPixmap(QPixmap(f"{PIC_DIR}/icons/5.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon5.setGeometry(310, 20, 60, 60)
+        icon5.raise_()
+
+        text_r2 = QLabel("Settings to control acts on how to create or boot ramdisks, and more included.", w4)
+        text_r2.setFont(text_font)
+        text_r2.setStyleSheet("color: #E0E0E0;")
+        text_r2.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_r2.setWordWrap(True)
+        text_r2.setGeometry(390, 48, 180, 60)
+        
+        root.addWidget(w4)
+
         w7 = QWidget()
-        w7.setFixedHeight(150)
+        w7.setFixedHeight(190) # 原 150 + 40
         l7 = QVBoxLayout(w7)
         l7.setContentsMargins(0, 0, 0, 40)
         l7.setSpacing(16)
@@ -468,6 +471,7 @@ class MainPage(QWidget):
 
         self.buttons = []
         btn_texts = [
+            ("Check And Install Update", self.act_check_update),
             ("Exit Recovery Mode", lambda: self.run_cmd_cb(f"bash {PATH_MAIN} exitrec")),
             ("Bootloop Rescue (DFU Erase, iOS 9+)", lambda: self.run_cmd_cb(f"bash {PATH_MAIN} erasedfu")),
             ("how can i use this thing", lambda: subprocess.Popen(["open", f"{BASE_DIR}/MANUAL.md"]))
@@ -486,16 +490,27 @@ class MainPage(QWidget):
         self.version = QLabel("v1.0", w7)
         self.version.setFont(sub_font)
         self.version.setStyleSheet("color: #8E8E93;")
-        self.version.setGeometry(600 - 40 - 15, 150 - 20 - 15, 40, 20)
+        self.version.setGeometry(600 - 40 - 15, 190 - 20 - 15, 40, 20) # Y坐标同步改为 190 减
         self.version.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         root.addWidget(w7)
+
+    def act_check_update(self):
+        update_cmd = f"bash {BASE_DIR}/update.sh"
+        try:
+            subprocess.run([
+                "osascript", 
+                "-e", f'tell application "Terminal" to do script "{update_cmd}"',
+                "-e", 'tell application "Terminal" to activate'
+            ], check=True)
+        except Exception as e:
+            print("Failed to open Terminal.app:", e)
 
     def update_device_info(self, device, version, build):
         self.device_lbl.setText(f"Device: {device}  |  Version: {version}  |  Build: {build}")
 
     def act_connect_ssh(self):
-        ssh_cmd = f"bash {PATH_SSHRD} ssh"
+        ssh_cmd = f"bash {PATH_COMMAND} ssh"
         try:
             subprocess.run([
                 "osascript", 
@@ -599,34 +614,34 @@ class UtilitiesPage(QWidget):
             return layout
 
         self.actions_data = {
-            "Dump SHSH Blobs": {"title": "Dump Onboard SHSH2 Blobs.", "text": "If you're on iOS 16+, please use Legacy-iOS-Kit to dump fully useful blobs via OpenSSH in normal mode, jailbroken.\nYou can continue this operation too, but the blobs will be unusable .raw files.\nContinue?","red": False, "cmd": f"bash {PATH_SSHRD} dump-blobs"},
-            "Reboot": {"title": "Just Reboot.", "text": "Reboot?", "red": False, "cmd": f"bash {PATH_SSHRD} reboot"},
-            "Backup Activation": {"title": "Backup Activation Tickets.", "text": "This set of activation will only be usable on this device.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} backup-activation"},
-            "Restore Activation": {"title": "Restore Activation Tickets.", "text": "Make sure you're restoring the compatible set of tickets for this device.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} restore-activation"},
-            "Dump All Disk Data": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices, or restore it if your device is not on iOS 9+.\nIf you wanna backup your device properly, please use either i4Tools/3uTools, iTunes on Windows/legacy macOS or Finder on modern macOS.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_SSHRD} dump-nand"},
-            "Restore All Disk Data": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_SSHRD} restore-nand"},
-            "Dump User Data Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_SSHRD} dump-disk0s1s1"},
-            "Restore User Data Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_SSHRD} restore-disk0s1s2"},
-            "Dump System Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_SSHRD} dump-disk0s1s2"},
-            "Restore System Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_SSHRD} restore-disk0s1s1"},
-            "Brute Force Passcode (iOS 7/8)": {"title": "Brute Force Device Passcode", "text": "This method could only be used on iOS 7/8.\nAnd this method will NOT erase your passcode, but you can have unlimited attempts, while not being locked at the same time.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} brute-force"},
-            "Install TrollStore (via Installer)": {"title": "Install TrollStore via trollstoreinstaller binary", "text": "This method is deprecated.\nContinue with the Helper method if you can, as it installs TrollStore itself but not the Helper.\nThis would only install the Helper, You have to install TrollStore manually through it.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-trollstore-old"},
-            "Install TrollStore (via Helper)": {"title": "Install TrollStore via trollstorehelper", "text": "This would directly install TrollStore via TrollStore.tar, and the tar file requires an extra download.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-trollstore"},
-            "Disable OTA & Reset": {"title": "Disable OTA Update & Reset", "text": "If you just bypassed the hello screen, this would be useful.\nAnd btw, if you stealed someone's phone, please return it.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} disable-otareset"},
-            "Disable OTA": {"title": "Disable OTA Updates", "text": "No more disgusting red dot on your Settings app and Cook (I mean John) might hate you.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} disable-ota"},
-            "Disable Reset": {"title": "Disable Device Reset", "text": "You cannot reset the device through Settings, though it could still be able to reset through ramdisk/DFU method.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} disable-reset"},
-            "Disable Thermal Monitor": {"title": "Disable thermalmonitord Daemon", "text": "Make your idevice hot as your mom, and get a cooling fan before it smells like burnt toast.\nOh, and you can't revert the changes btw.\nContinue?", "red": True, "cmd": f"bash {PATH_SSHRD} disable-thermalmonitord"},
-            "Remove iCloud Account": {"title": "Delete iClound Account", "text": "If your device does NOT have an hidden activation lock, this will remove the iCloud account logged on right now.\nAnd btw, if you stealed someone's phone, please return it.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} remove-icloud"},
-            "Skip Setup Steps": {"title": "Skip Setup Steps", "text": "Set everything in default and set lanuguage to English.\nThis option will NOT bypass the Hello screen.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} skip-setup"},
-            "Update Device Time": {"title": "Update Device Time", "text": "Update Device Time?", "red": False, "cmd": f"bash {PATH_SSHRD} update-time"},
-            "Clear NVRAM": {"title": "Clear NVRAM Arguments", "text": "This will be a great choice if you misclicked the erase option 3 times and still don't want an erase.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} clear-nvram"},
-            "Get Device Version": {"title": "Get Device Version", "text": "Why did you put it here? It's so stupid, why people wouldn't know their system version?\nContinue anyway?", "red": False, "cmd": f"bash {PATH_SSHRD} get-version"},
+            "Dump SHSH Blobs": {"title": "Dump Onboard SHSH2 Blobs.", "text": "If you're on iOS 16+, please use Legacy-iOS-Kit to dump fully useful blobs via OpenSSH in normal mode, jailbroken.\nIf you're using 32bit devices, same as above.\nYou can continue this operation too, but the blobs will be unusable .raw files.\nContinue?","red": False, "cmd": f"bash {PATH_COMMAND} dump-blobs"},
+            "Reboot": {"title": "Just Reboot.", "text": "Reboot?", "red": False, "cmd": f"bash {PATH_COMMAND} reboot"},
+            "Backup Activation": {"title": "Backup Activation Tickets.", "text": "This set of activation will only be usable on this device.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} backup-activation"},
+            "Restore Activation": {"title": "Restore Activation Tickets.", "text": "Make sure you're restoring the compatible set of tickets for this device.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} restore-activation"},
+            "Dump All Disk Data": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices, or restore it if your device is not on iOS 9+.\nIf you wanna backup your device properly, please use either i4Tools/3uTools, iTunes on Windows/legacy macOS or Finder on modern macOS.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_COMMAND} dump-nand"},
+            "Restore All Disk Data": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_COMMAND} restore-nand"},
+            "Dump User Data Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_COMMAND} dump-disk0s1s1"},
+            "Restore User Data Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_COMMAND} restore-disk0s1s2"},
+            "Dump System Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_COMMAND} dump-disk0s1s2"},
+            "Restore System Partition": {"title": "BOOTLOOP WARNING", "text": "This operation could POTENTIALLY cause a bootloop.\nOnce a bootloop occur, you'll have to use [Bootloop Rescue] for iOS 9+ devices,\nor restore it if your device is not on iOS 9+.\n(whispers) maybe the DFU erase might not work too. you'll have to restore it then.\nContinue?", "red": True, "cmd": f"bash {PATH_COMMAND} restore-disk0s1s1"},
+            "Brute Force Passcode (iOS 7/8)": {"title": "Brute Force Device Passcode", "text": "This method could only be used on iOS 7/8.\nAnd this method will NOT erase your passcode, but you can have unlimited attempts, while not being locked at the same time.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} brute-force"},
+            "Install TrollStore (via Installer)": {"title": "Install TrollStore via trollstoreinstaller binary", "text": "This method is deprecated.\nContinue with the Helper method if you can, as it installs TrollStore itself but not the Helper.\nThis would only install the Helper, You have to install TrollStore manually through it.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-trollstore-old"},
+            "Install TrollStore (via Helper)": {"title": "Install TrollStore via trollstorehelper", "text": "This would directly install TrollStore via TrollStore.tar, and the tar file requires an extra download.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-trollstore"},
+            "Disable OTA and Reset": {"title": "Disable OTA Update & Reset", "text": "If you just bypassed the hello screen, this would be useful.\nAnd btw, if you stealed someone's phone, please return it.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} disable-otareset"},
+            "Disable OTA": {"title": "Disable OTA Updates", "text": "No more disgusting red dot on your Settings app and Cook (I mean John) might hate you.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} disable-ota"},
+            "Disable Reset": {"title": "Disable Device Reset", "text": "You cannot reset the device through Settings, though it could still be able to reset through ramdisk/DFU method.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} disable-reset"},
+            "Disable Thermal Monitor": {"title": "Disable thermalmonitord Daemon", "text": "Make your idevice hot as your mom, and get a cooling fan before it smells like burnt toast.\nOh, and you can't revert the changes btw.\nContinue?", "red": True, "cmd": f"bash {PATH_COMMAND} disable-thermalmonitord"},
+            "Remove iCloud Account": {"title": "Delete iClound Account", "text": "If your device does NOT have an hidden activation lock, this will remove the iCloud account logged on right now.\nAnd btw, if you stealed someone's phone, please return it.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} remove-icloud"},
+            "Skip Setup Steps": {"title": "Skip Setup Steps", "text": "Set everything in default and set lanuguage to English.\nThis option will NOT bypass the Hello screen.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} skip-setup"},
+            "Update Device Time": {"title": "Update Device Time", "text": "Update Device Time?", "red": False, "cmd": f"bash {PATH_COMMAND} update-time"},
+            "Clear NVRAM": {"title": "Clear NVRAM Arguments", "text": "This will be a great choice if you misclicked the erase option 3 times and still don't want an erase.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} clear-nvram"},
+            "Get Device Version": {"title": "Get Device Version", "text": "Why did you put it here? It's so stupid, why people wouldn't know their system version?\nContinue anyway?", "red": False, "cmd": f"bash {PATH_COMMAND} get-version"},
             "Fix SSH Connection": {"title": "Fix SSH Connecting Problems", "text": "If you encounter: \nWARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nTry this. It would delete the ~/.ssh directory, make sure you backed up your SSH keys.\nThis won't fix the kex_change issue btw, it's the device's problem.\nContinue?", "red": False, "cmd": "rm -vrf ./ssh/known_hosts"},
-            "Install Jailbreak (32bit)": {"title": "Install Untethered Jailbreak for 32bit Devices", "text": "This jailbreak will be untethered, but only supports iOS 3.1 - 9.3.4 on 32bit devices (A6 and below).\nIt's basically migrated from Legacy-iOS-Kit, so 99.9% percent is deja vu.\nIf you're using 9.0.x, please STOP. As it may cause BOOTLOOP afterwards.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} jailbreak"},
-            "Dump Baseband": {"title": "Dump Baseband Files", "text": "This will dump baseband files from your device, but it's only tested on 32bit devices. Continue at your own risk.\nIt won't cause bootloop anywayy...i think?\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} dump-baseband"},
-            "Install Jailbreak (64bit)": {"title": "Install 64bit Jailbreak Bootstrap", "text": "If you're using 64bit devices on iOS 7-9, this option will install untethered jailbreak on your device.\nDo not continue if you're A9 or on 9.3.5(6), as it may cause consequences.\nAnd if you're on iOS 7, proceed to [Install Untether (iOS 7)] next.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-bootstrap789"},
-            "Install Untether (iOS 7)": {"title": "Untethering Jailbreak on iOS 7", "text": "If you're using an iOS 7 device, this option will install untether files to your device.\nIf not, do NOT continue as it may cause consequences.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-untether7"},
-            "Install OpenSSH (iOS 10-)": {"title": "Install OpenSSH on iOS 10 And Lower", "text": "If you're on JAILBROKEN iOS 10 and below, this option will install OpenSSH to your device.\nContinue?", "red": False, "cmd": f"bash {PATH_SSHRD} install-openssh"}
+            "Install Jailbreak (32bit)": {"title": "Install Untethered Jailbreak for 32bit Devices", "text": "This jailbreak will be untethered, but only supports iOS 3.1 - 9.3.4 on 32bit devices (A6 and below).\nIt's basically migrated from Legacy-iOS-Kit, so 99.9% percent is deja vu.\nIf you're using 9.0.x, please STOP. As it may cause BOOTLOOP afterwards.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} jailbreak"},
+            "Dump Baseband": {"title": "Dump Baseband Files", "text": "This will dump baseband files from your device, but it's only tested on 32bit devices. Continue at your own risk.\nIt won't cause bootloop anywayy...i think?\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} dump-baseband"},
+            "Install Jailbreak (64bit)": {"title": "Install 64bit Jailbreak Bootstrap", "text": "If you're using 64bit devices on iOS 7-9, this option will install untethered jailbreak on your device.\nDo not continue if you're A9 or on 9.3.5(6), as it may cause consequences.\nAnd if you're on iOS 7, proceed to [Install Untether (iOS 7)] next.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-bootstrap789"},
+            "Install Untether (iOS 7)": {"title": "Untethering Jailbreak on iOS 7", "text": "If you're using an iOS 7 device, this option will install untether files to your device.\nIf not, do NOT continue as it may cause consequences.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-untether7"},
+            "Install OpenSSH (iOS 10-)": {"title": "Install OpenSSH on iOS 10 And Lower", "text": "If you're on JAILBROKEN iOS 10 and below, this option will install OpenSSH to your device.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-openssh"}
         }
 
         main_layout.addLayout(create_section_header("Data/Disk Management"))
@@ -722,32 +737,30 @@ class UtilitiesPage(QWidget):
                         app = "Tips"
                     
                     if btn_text == "Install TrollStore (via Installer)":
-                        self.run_cmd_cb(f"bash {PATH_SSHRD} install-trollstore-old {app}{proxy_arg}")
+                        self.run_cmd_cb(f"bash {PATH_COMMAND} install-trollstore-old {app}{proxy_arg}")
                     else:
-                        self.run_cmd_cb(f"bash {PATH_SSHRD} install-trollstore {app}{proxy_arg}")
+                        self.run_cmd_cb(f"bash {PATH_COMMAND} install-trollstore {app}{proxy_arg}")
             return
 
         if btn_text == "Erase Device (iOS 9+)":
             if self.show_custom_message("Erase It?", "If you clicked on this button by accident, please select 'No'. If not, click 'Yes'.", False):
                 if self.show_custom_message("Please Think Twice.", "This will set an 'oblit-inprogress=5' NVRAM argument for your device.\nYou'll need to click [Reboot] to apply, or [Clear NVRAM] to cancel it. \nIf you erase your device right now, all of your data will be destroyed. It can't be undone.\nContinue?", True):
-                    self.run_cmd_cb(f"bash {PATH_SSHRD} reset")
+                    self.run_cmd_cb(f"bash {PATH_COMMAND} reset")
         elif btn_text == "Erase Device (iOS 8-)":
             if self.show_custom_message("Erase It?", "If you clicked on this button by accident, please select 'No'. If not, click 'Yes'.", False):
                 if self.show_custom_message("Please Think Twice.", "You'll have to reboot it, enter a wrong passcode couple times to trigger a restore.\nIf you erase your device right now, all of your data will be destroyed. It can't be undone.\nContinue?", True):
-                    self.run_cmd_cb(f"bash {PATH_SSHRD} reset78")
+                    self.run_cmd_cb(f"bash {PATH_COMMAND} reset78")
         elif btn_text == "Erase Setup.app":
             if self.show_custom_message("Remove Setup.app", "This feature is only enabled on iOS 6 - 12.4.4 & 13.0 - 13.2.3.\nAlso on iOS 10+, this device will be ERASED afterwards.\nYou may not use Apple ID and sideloading since your device is still unactivated. It just bypassed the Hello screen.\nIf your device is not supported, STOP. As it would mess around the filesystem and cause BOOTLOOP.\nContinue?", True):
                 if self.show_custom_message("Just in case...", "You selected 'Yes' by accident.\nAnd btw, if you stealed someone's phone, please return it.\nContinue?", True):
-                    self.run_cmd_cb(f"bash {PATH_SSHRD} erase-setup")
+                    self.run_cmd_cb(f"bash {PATH_COMMAND} erase-setup")
         elif btn_text == "MobileGestalt Bypass":
-            msg = QMessageBox(self)
-            msg.setTextFormat(Qt.RichText)
-            msg.setIcon(QMessageBox.NoIcon)
-            html_content = '<div style="text-align: center;"><h3 style="font-size: 16px; font-weight: bold; margin-bottom: 8px;">Working in Progress!</h3><p style="font-size: 12px; font-weight: normal;">Road\'s closed buddy. Try another day.</p></div>'
-            msg.setText(html_content)
-            msg.setStandardButtons(QMessageBox.Ok)
-            msg.button(QMessageBox.Ok).setText("Exit")
-            msg.exec_()
+            if self.show_custom_message(
+                "Bypass Hello Screen via MobileGestalt Patcher", 
+                "This option will patch CacheData bitmap block in com.apple.MobileGestalt.plist to fake an activation state, and only supports iOS 15 - 26.1.\nAlso, you'll be unable to use cellular, FaceTime, iCloud and sideload after activating.\nAt last, if you stole someone's phone, please return it.\nContinue?", 
+                False
+            ):
+                self.run_cmd_cb(f"bash {PATH_COMMAND} gestalt-bypass")
         else:
             data = self.actions_data.get(btn_text)
             if data:
@@ -982,6 +995,7 @@ iPh0ne4s/verygenericname — enhanced version of SSHRD_Script<br>
 Pa7r0n (Official_I_C_H) — usbliter8 ramdisk (Please support him on Telegram: t.me/Official_I_C_H)<br>
 Leeksov — python arm64e patchers<br>
 xerub, tihmstar, AldazActivation …. — binaries<br>
+hanakim3945 - MobileGestalt bypassing<br>
 …and a bunch of people that maybe I didn’t mention. sry"""
 
         thanks_lbl = QLabel()
@@ -1010,7 +1024,7 @@ class RamdisqueWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Ramdisque")
-        self.setFixedSize(600, 610)
+        self.setFixedSize(600, 640)
         
         self.process = None
         self.running_dialog = None

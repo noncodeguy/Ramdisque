@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """
 sptm_patchfinder.py — SPTM (Secure Page Table Monitor) patchfinder for iOS 26-27.
 

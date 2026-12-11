@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """Finalize Leeksov-patched iBEC: rd=md0 boot-args + board-safe IMG4 wrappers."""
 
 from __future__ import annotations

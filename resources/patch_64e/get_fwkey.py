@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """Read IV/key for a firmware image.
 
 Supports two JSON structures:

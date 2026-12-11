@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """
 kernel_patchfinder.py — arm64e kernelcache patchfinder for A12/A13 jailbreak.
 

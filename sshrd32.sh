@@ -41,6 +41,7 @@ error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
 action="build"
 version=""
 build=""
+device=""
 is_kdfu=0
 build_only=1
 force_build=0
@@ -1033,7 +1034,6 @@ else
     fi
 
     if [[ "$build_only" == "1" ]]; then
-        log "Found created ramdisk, please add '--boot-after-create' to remake ramdisk."
         exit 0
     fi
 

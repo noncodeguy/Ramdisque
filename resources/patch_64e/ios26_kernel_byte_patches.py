@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """iOS 26–only kernel byte patches (build-specific file offsets).
 
 Format per entry: (file_offset, old_byte, new_byte).

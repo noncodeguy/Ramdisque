@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """Apply kernel patches for ICH A12/A13 ramdisk.
 
 iOS 17/18/26: Leeksov kernel_patchfinder (debugger + AMFI) — proven path.

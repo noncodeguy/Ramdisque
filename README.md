@@ -1,10 +1,20 @@
 # Ramdisque
 
--------
-
 SSH Ramdisk unified in a graphical user interface form, supports all BootROM-vulnerable devices.
 
-If you encountered any problem(s), please file me an issue on GitHub, it will be solved
+If you encountered any problem(s), please file me an issue on GitHub, it will be solved.
+
+## Features
+
+This tool contains:
+
+Basic Ramdisk creating/booting 
+
+SSH session after booting ramdisk in a new terminal window (only compatible with macOS by now)
+
+DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, file dumping, legacy jailbreak, OTA/Reset disabling...
+
+..and some extra sinister stuffs such as MobileGestalt Bypass (WIP), removing Setup.app and disabling thermal monitor. 
 
 ## Supported Platforms
 
@@ -17,26 +27,6 @@ Linux will be supported and distributed as an .AppImage file but NO ETAs. arm64 
 #### Linux does not support usbliter8 ramdisks (by now). ####
 
 On macOS, you have to copy the application to /Applications because I’m a lazy mfker and I hardcoded the directories lol
-
-## Features
-
-This tool contains:
-
-Basic Ramdisk creating/booting 
-
-SSH session after booting in a new terminal window (only compatible with macOS by now)
-
-DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, file dumping, legacy jailbreak, OTA/Reset disabling...
-
-..and some extra sinister stuffs such as MobileGestalt Bypass (WIP), removing Setup.app and disabling thermal monitor. 
-
-## Updating
-
-I will only release the major updates in Releases. If you want to install minor updates/patches, use this command:
-
-```/bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh)```
-
-This would replace some files (for macOS)/download latest AppImage (for Linux) after updating.
 
 ## Dependencies
 
@@ -56,6 +46,14 @@ It would be lovely if you've got Homebrew installed already:
 
 ```brew install python@3.11```
 
+## Updating
+
+I will only release the major updates in Releases. If you want to install minor updates/patches, use this command:
+
+```/bin/zsh -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh)```
+
+This would replace some files (for macOS)/download latest AppImage (for Linux) after updating.
+
 ## Tutorial
 More close-up tutorials are in MANUAL.md.  No explicit information will be written here.
 
@@ -68,17 +66,16 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 /
 |__ main.sh (GUI wrapper command entry for ramdisk operations)
 |__ sshrd32.sh (32bit ramdisk)
-|__ sshrd64.sh (64bit ramdisk & After-SSH command executor)
+|__ sshrd64.sh (64bit ramdisk)
 |__ sshrd64e.sh (A12/A13 ramdisk)
+|__ sshcommand.sh (After-SSH command executor)
 |__ Ramdisque-Qt5.py (PyQt5-based GUI frontend)
 |__ Ramdisque-Tkinter.py (Tkinter-based GUI frontend - deprecated)
 |__ compile.sh (Shell script to compile the python script)
 |__ update.sh (Update script)
 |__ /icons
 |   |__ (Icons included in the GUI frontend)
-|__ /bin (Only binaries in macOS Application)
-|   |__ /Darwin (macOS x86_64 binaries)
-|   |__ /Linux (Linux x86_64 binaries)
+|__ /bin (macOS binaries only right now)
 |__ /resources
 |   |__ /16.4 (Pre-made iBoot files)
 |   |__ /patch_32 (Diff files to patch firmware components for 32bit ramdisk)
@@ -92,11 +89,11 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 |   |__ firmwares.json
 |   |__ com.apple.MobileAssets.plist
 |   |__ com.apple.purplebuddy.plist
+|   |__ gestaltpatcher (MobileGestalt Bypass patcher binary for iOS 15.0 - 18.2)
+|   |__ gestaltpatcher2 (MobileGestalt Bypass patcher binary for iOS 18.2 - 26.2b1)
 ```
 
 ### App
-
-(One thing worth to mention is that shell scripts are existed as files with no suffix [.sh] inside the .app Application.)
 ```
 /Contents
 |__ Info.plist
@@ -106,10 +103,11 @@ p.s. MANUAL.md is also included in the app by clicking [how to use this], so you
 |__ /Resources
 |   |__ icons
 |__ /Ramdisk
-|   |__ main
-|   |__ sshrd32
-|   |__ sshrd64
-|   |__ sshrd64e
+|   |__ main.sh
+|   |__ sshrd32.sh
+|   |__ sshrd64.sh
+|   |__ sshrd64e.sh
+|   |__ sshcommand.sh
 |   |__ ... (the same as above)
 ```
 
@@ -185,6 +183,8 @@ Leeksov — python arm64e patchers
 xerub, tihmstar, AldazActivation …. — binaries
 
 matthewgromov199 & enzo_lzrt - the app icon from macosicons.com
+
+hanakim3945 - MobileGestalt bypassing
 
 …and a bunch of people that maybe I didn’t mention. sry
 

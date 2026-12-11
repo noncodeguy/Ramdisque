@@ -53,9 +53,9 @@ if getattr(sys, 'frozen', False):
 else:
     APP_CONTENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Contents")
 
-PATH_SSHRD = f"{APP_CONTENTS}/sshrd64"
+PATH_COMMAND = f"{APP_CONTENTS}/sshcommand.sh"
 PATH_SSHRAMDISK = f"{APP_CONTENTS}/sshramdisk"
-PATH_HELPER = f"{APP_CONTENTS}/helper"
+PATH_HELPER = f"{APP_CONTENTS}/main.shr"
 
 _style = ttk.Style()
 _style.theme_use("clam")
@@ -325,7 +325,7 @@ def act_create_ramdisk():
         )
         if version:
             force_arg = " --force-build" if force_build else ""
-            terminals.run_command(f"clear && bash {PATH_SSHRD} {version.strip()}{force_arg}")
+            terminals.run_command(f"clear && bash {PATH_COMMAND} {version.strip()}{force_arg}")
 
 def act_install_trollstore(mode="new"):
     app = simpledialog.askstring(
@@ -339,9 +339,9 @@ def act_install_trollstore(mode="new"):
         return
     app = app.strip() or "Tips"
     if mode == "old":
-        terminals.run_command(f"clear && bash {PATH_SSHRD} install-trollstore-old {app}")
+        terminals.run_command(f"clear && bash {PATH_COMMAND} install-trollstore-old {app}")
     else:
-        terminals.run_command(f"clear && bash {PATH_SSHRD} install-trollstore {app}")
+        terminals.run_command(f"clear && bash {PATH_COMMAND} install-trollstore {app}")
 
 def act_wip():
     show_custom_dialog(
@@ -402,7 +402,7 @@ def confirm_data_op(command_to_run):
     )
 
 def act_connect_ssh():
-    ssh_cmd = f"bash {PATH_SSHRD} ssh"
+    ssh_cmd = f"bash {PATH_COMMAND} ssh"
     try:
         subprocess.run([
             "osascript", 
@@ -461,15 +461,15 @@ Button(top_bar2, text="Advanced Tools →", bg="#48484A", fg=MAC_DARK["primary_f
 
 make_section(page2_frame, "Miscellaneous")
 misc_btns = [
-    ("Reboot Device", lambda: terminals.run_command(f"bash {PATH_SSHRD} reboot"), False),
-    ("Disable OTA + Reset", lambda: terminals.run_command(f"bash {PATH_SSHRD} disable-otareset"), False),
-    ("Disable OTA", lambda: terminals.run_command(f"bash {PATH_SSHRD} disable-ota"), False),
-    ("Disable Reset", lambda: terminals.run_command(f"bash {PATH_SSHRD} disable-reset"), False),
-    ("Dump SHSH Blobs", lambda: terminals.run_command(f"bash {PATH_SSHRD} dump-blobs"), False),
+    ("Reboot Device", lambda: terminals.run_command(f"bash {PATH_COMMAND} reboot"), False),
+    ("Disable OTA + Reset", lambda: terminals.run_command(f"bash {PATH_COMMAND} disable-otareset"), False),
+    ("Disable OTA", lambda: terminals.run_command(f"bash {PATH_COMMAND} disable-ota"), False),
+    ("Disable Reset", lambda: terminals.run_command(f"bash {PATH_COMMAND} disable-reset"), False),
+    ("Dump SHSH Blobs", lambda: terminals.run_command(f"bash {PATH_COMMAND} dump-blobs"), False),
     ("Dump Baseband", act_wip, False),
-    ("Update Device Time", lambda: terminals.run_command(f"bash {PATH_SSHRD} update-time"), False),
-    ("Clear NVRAM", lambda: terminals.run_command(f"bash {PATH_SSHRD} clear-nvram"), False),
-    ("Get Device Version", lambda: terminals.run_command(f"bash {PATH_SSHRD} get-version"), False),
+    ("Update Device Time", lambda: terminals.run_command(f"bash {PATH_COMMAND} update-time"), False),
+    ("Clear NVRAM", lambda: terminals.run_command(f"bash {PATH_COMMAND} clear-nvram"), False),
+    ("Get Device Version", lambda: terminals.run_command(f"bash {PATH_COMMAND} get-version"), False),
     ("Fix SSH Connection", lambda: terminals.run_command(f"bash rm -vrf ./ssh"), False),
     ("Reserved", act_wip, False),
     ("Reserved", act_wip, False)
@@ -478,18 +478,18 @@ make_content_grid(page2_frame, misc_btns, columns=6)
 
 make_section(page2_frame, "Data Management")
 data_btns = [
-    ("Backup Activation", lambda: terminals.run_command(f"bash {PATH_SSHRD} backup-activation"), False),
-    ("Restore Activation", lambda: terminals.run_command(f"bash {PATH_SSHRD} restore-activation"), False),
-    ("Backup Activation HFS", lambda: terminals.run_command(f"bash {PATH_SSHRD} backup-activation-hfs"), False),
-    ("Restore Activation HFS", lambda: terminals.run_command(f"bash {PATH_SSHRD} restore-activation-hfs"), False),
-    ("Dump All Disk Data", lambda: confirm_data_op(f"bash {PATH_SSHRD} dump-nand"), False),
-    ("Restore All Disk Data", lambda: confirm_data_op(f"bash {PATH_SSHRD} restore-nand"), False),
-    ("Dump User Data Partition", lambda: confirm_data_op(f"bash {PATH_SSHRD} dump-disk0s1s1"), False),
-    ("Restore User Data Partition", lambda: confirm_data_op(f"bash {PATH_SSHRD} restore-disk0s1s1"), False),
-    ("Dump System Partition", lambda: confirm_data_op(f"bash {PATH_SSHRD} dump-disk0s1s2"), False),
-    ("Restore System Partition", lambda: confirm_data_op(f"bash {PATH_SSHRD} restore-disk0s1s2"), False),
-    ("Erase Device (iOS 9+)", lambda: confirm_erase(f"bash {PATH_SSHRD} reset"), True),
-    ("Erase Device (iOS 8-)", lambda: confirm_erase(f"bash {PATH_SSHRD} reset78"), True),
+    ("Backup Activation", lambda: terminals.run_command(f"bash {PATH_COMMAND} backup-activation"), False),
+    ("Restore Activation", lambda: terminals.run_command(f"bash {PATH_COMMAND} restore-activation"), False),
+    ("Backup Activation HFS", lambda: terminals.run_command(f"bash {PATH_COMMAND} backup-activation-hfs"), False),
+    ("Restore Activation HFS", lambda: terminals.run_command(f"bash {PATH_COMMAND} restore-activation-hfs"), False),
+    ("Dump All Disk Data", lambda: confirm_data_op(f"bash {PATH_COMMAND} dump-nand"), False),
+    ("Restore All Disk Data", lambda: confirm_data_op(f"bash {PATH_COMMAND} restore-nand"), False),
+    ("Dump User Data Partition", lambda: confirm_data_op(f"bash {PATH_COMMAND} dump-disk0s1s1"), False),
+    ("Restore User Data Partition", lambda: confirm_data_op(f"bash {PATH_COMMAND} restore-disk0s1s1"), False),
+    ("Dump System Partition", lambda: confirm_data_op(f"bash {PATH_COMMAND} dump-disk0s1s2"), False),
+    ("Restore System Partition", lambda: confirm_data_op(f"bash {PATH_COMMAND} restore-disk0s1s2"), False),
+    ("Erase Device (iOS 9+)", lambda: confirm_erase(f"bash {PATH_COMMAND} reset"), True),
+    ("Erase Device (iOS 8-)", lambda: confirm_erase(f"bash {PATH_COMMAND} reset78"), True),
 ]
 make_content_grid(page2_frame, data_btns, columns=6)
 
@@ -518,11 +518,11 @@ make_content_grid(page3_frame, inst_btns, columns=6)
 
 make_section(page3_frame, "Acts Might Be Illegal...")
 illegal_btns = [
-    ("Brute Force Passcode (iOS 7/8)", lambda: terminals.run_command(f"bash {PATH_SSHRD} brute-force"), False),
-    ("Erase Setup.app", lambda: terminals.run_command(f"bash {PATH_SSHRD} erase-setup"), False),
-    ("Disable Thermal Monitor", lambda: terminals.run_command(f"bash {PATH_SSHRD} disable-thermalmonitord"), False),
-    ("Remove iCloud Account", lambda: terminals.run_command(f"bash {PATH_SSHRD} remove-icloud"), False),
-    ("Skip Setup Steps", lambda: terminals.run_command(f"bash {PATH_SSHRD} skip-setup"), False),
+    ("Brute Force Passcode (iOS 7/8)", lambda: terminals.run_command(f"bash {PATH_COMMAND} brute-force"), False),
+    ("Erase Setup.app", lambda: terminals.run_command(f"bash {PATH_COMMAND} erase-setup"), False),
+    ("Disable Thermal Monitor", lambda: terminals.run_command(f"bash {PATH_COMMAND} disable-thermalmonitord"), False),
+    ("Remove iCloud Account", lambda: terminals.run_command(f"bash {PATH_COMMAND} remove-icloud"), False),
+    ("Skip Setup Steps", lambda: terminals.run_command(f"bash {PATH_COMMAND} skip-setup"), False),
     ("MobileGestalt Bypass", act_wip, False)
 ]
 make_content_grid(page3_frame, illegal_btns, columns=6)

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.11
+#!/usr/bin/env python3
 """
 txm_patchfinder.py — TXM (Trust eXecution Monitor) patchfinder for iOS 27 A12/A13.
 
