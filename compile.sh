@@ -14,14 +14,14 @@ echo "Checking for PyInstaller..."
 while true; do
   if [[ -z "$(which PyInstaller)" ]]; then
     echo "Didn't find PyInstaller. Installing..."
-    python3.11 -m pip install PyInstaller
+    python3 -m pip install PyInstaller
   else
     echo "Found existing PyInstaller in directory: "$(which PyInstaller)", continuing..."
     break
   fi
 done
 echo "Installing PyQt5..."
-python3.11 -m pip install PyQt5
+python3 -m pip install PyQt5
 echo "Compiling PyQt5 version..."
 
 mkdir -p ~/Desktop/Ramdisque/Contents
@@ -32,7 +32,7 @@ cp ./main.sh ~/Desktop/Ramdisque/Contents/main.sh
 cp ./sshcommand.sh ~/Desktop/Ramdisque/Contents/sshcommand.sh
 cp ./update.sh ~/Desktop/Ramdisque/Contents/update.sh
 
-python3.11 -m PyInstaller --noconfirm --windowed --name "Ramdisque" \
+python3 -m PyInstaller --noconfirm --windowed --name "Ramdisque" \
   --add-data "Contents:Contents" \
   --add-binary "Contents/sshrd64.sh:Contents" \
   --add-binary "Contents/main.sh:Contents" \
@@ -61,10 +61,10 @@ mv ./dist/Ramdisque.app ./Ramdisque-PyQt5.app
 echo "Success! About to compile the Tkinter version. Press Enter to continue."
 read -s
 echo "Installing dependencies via pip..."
-python3.11 -m pip install pyte pexpect ptyprocess tkmacosx || echo "Install failed, Read the log if there's any errors."
+python3 -m pip install pyte pexpect ptyprocess tkmacosx || echo "Install failed, Read the log if there's any errors."
 echo "Compiling Tkinter version..." 
 
-python3.11 -m PyInstaller --clean --noconfirm --windowed \
+python3 -m PyInstaller --clean --noconfirm --windowed \
   --target-arch universal2 \
   --name Ramdisque \
   --add-data "Contents:Contents" \

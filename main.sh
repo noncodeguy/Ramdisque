@@ -393,6 +393,7 @@ elif [[ "$action" == "dfu" ]]; then
 elif [[ "$action" == 'clear' ]]; then
     rm -rf "$DIR/work" "$DIR/cache" 
 elif [[ "$action" == "liter8check" ]]; then
+    cpid=$(get_cpid)
     if [[ "$cpid" == '0x8020' ]] || [[ "$cpid" == '0x8030' ]]; then
         PWNED_LITER8=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
         if [[ "$PWNED_LITER8" != *'usbliter8'* ]]; then
@@ -417,7 +418,7 @@ elif [[ "$action" == "liter8check" ]]; then
         :
     fi
 elif [[ "$action" == "c8a5check" ]]; then
-    if [[ "$cpid" == '0x8940' ]] || [[ "$cpid" == '0x8942' ]] || [[ "$cpid" == '0x8945' ]]; then
+    if [[ "$is_c8a5" == '1' ]]; then
         PWNED_C8A5=$("$BIN/irecovery" -q 2>/dev/null | grep PWND || true)
         if [[ "$PWNED_C8A5" != *'checkm8'* ]]; then
             gotorec
@@ -441,7 +442,13 @@ elif [[ "$action" == "c8a5check" ]]; then
         :
     fi
 elif [[ "$action" == "kdfucheck" ]]; then
-    if [[ "$is_kdfu" == '1' && "$iarch" == 'sshrd32' && "$is_c8a5" == '0' ]]; then
+    cpid=$(get_cpid)
+    iarch=""
+    case "$cpid" in
+        0x8900|0x8720|0x8920|0x8922|0x8930|0x8940|0x8942|0x8945|0x8947|0x8950|0x8955)
+            iarch="$DIR/sshrd32.sh" ;;
+    esac
+    if [[ "$iarch" == *"sshrd32"* && "$is_c8a5" == '0' ]]; then
         IREC_OUT=$("$BIN"/irecovery -q 2>/dev/null || true)
         srtg=$(echo "$IREC_OUT" | grep '^SRTG:' | cut -d: -f2- | tr -d '[:space:]' || true)
         ecid=$(echo "$IREC_OUT" | grep '^ECID:' | cut -d: -f2- | tr -d '[:space:]' || true)
@@ -457,7 +464,7 @@ elif [[ "$action" == "kdfucheck" ]]; then
 elif [[ "$action" == "exitrec" ]]; then
     "$BIN/irecovery" -n
 elif [[ "$action" == "erasedfu" ]]; then
-    erase_ver="${1:-}"
+    erase_ver="${version:-$VERSION}"
     warn "This utility only supports iOS 9 and above. For iOS 8 and below erasings, please go to ramdisk utilities."
     sleep 1
     warn "This will set an 'oblit-inprogress=5' NVRAM argument to trigger a reset."
@@ -482,7 +489,7 @@ elif [[ "$action" == "erasedfu" ]]; then
     gotodfu
     assign_and_run
     if [[ "$cpid" == '0x8020' ]] || [[ "$cpid" == '0x8030' ]]; then
-        "$DIR/helper" liter8check
+        "$DIR/main" liter8check
     fi
     log "Starting process with version/build: $erase_ver"
     "$iarch" "$erase_ver" --iboot-only && "$iarch" boot --iboot-only
