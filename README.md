@@ -18,11 +18,9 @@ DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, 
 
 ## Supported Platforms
 
-Supported Platform: macOS x86_64. Apple silicon users please scroll down.
+Supported Platform: macOS, both Intel & Apple Silicon. Linux will be supported and distributed as an .AppImage file but NO ETAs. arm64 Linux will never be supported due to lack of demand, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
 
 Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
-
-Linux will be supported and distributed as an .AppImage file but NO ETAs. arm64 Linux will never be supported due to lack of demand, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
 
 #### Linux does not support usbliter8 ramdisks (by now). ####
 
@@ -30,17 +28,13 @@ On macOS, you have to copy the application to /Applications because I’m a lazy
 
 ## Dependencies
 
-For apple silicon users, please install Rosetta 2 to use it:
-
-```softwareupdate --install-rosetta --agree-to-license```
-
-Also Python 3 is needed for all platforms, download and install Python on macOS for Catalina and above: 
+Python 3 is needed for all platforms, download and install Python on macOS for Catalina and above: 
 
 ```curl -sLO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg && sudo installer -allowUntrusted -verbose -pkg ./python-3.15.2-macos11.pkg -target /```
 
 However I recommend Python 3.11 because it's my developing environment, and the choice is yours:
 
-```curl -sLO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.11.7-macos11.pkg && sudo installer -allowUntrusted -verbose -pkg ./python-3.11.7-macos11.pkg -target /```
+```curl -sLO --progress-bar https://www.python.org/ftp/python/3.11.9/python-3.11.9-macos11.pkg && sudo installer -allowUntrusted -verbose -pkg ./python-3.11.9-macos11.pkg -target /```
 
 It would be lovely if you've got Homebrew installed already:
 

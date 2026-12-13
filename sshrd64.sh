@@ -32,22 +32,6 @@ version="$1"
 trollstore_app="${2:-Tips}"
 trollstore_app="${trollstore_app%.app}"
 bin="$SCRIPT_DIR/bin"
-os=$(uname)
-osarch=$(uname -m)
-img4="$bin/img4"
-
-setimg4() {
-if [[ "$os" == 'Darwin' ]]; then
-    if [[ "$osarch" == 'x86_64' ]]; then
-        img4="$bin/img4_x86"
-    elif [[ "$osarch" == 'arm64' ]]; then
-        img4="$bin/img4_arm"
-    else
-        echo "Cannot detect host architecture."
-        exit 1
-    fi
-fi
-}
 
 color_R=$(tput setaf 9)
 color_G=$(tput setaf 10)
@@ -326,10 +310,11 @@ elif [ "$1" = 'boot' ]; then
     sleep 5
     echo_text "Sending iBEC..."
     "$bin"/irecovery -f "$BOOT_DIR/iBEC.img4"
+    sleep 3
     if [ "$check" = '0x8010' ] || [ "$check" = '0x8015' ] || [ "$check" = '0x8011' ] || [ "$check" = '0x8012' ]; then
         "$bin"/irecovery -c go
     fi
-    sleep 5
+    sleep 3
     if ! ("$bin"/irecovery -q | grep 'MODE: Recovery' > /dev/null 2>&1); then
         echo_error "Unable to find device in recovery mode, unplug and replug device now"
     fi
@@ -337,7 +322,7 @@ elif [ "$1" = 'boot' ]; then
         sleep 1
     done
     if [[ "$iboot_only" == '1' ]]; then
-    echo_text "Successfully entered iBSS recovery mode."
+        echo_text "Successfully entered iBSS recovery mode."
         find "$BOOT_DIR" -maxdepth 1 -type f -delete
     else
         echo_text "Sending ramdisk..."
@@ -357,8 +342,12 @@ elif [ "$1" = 'boot' ]; then
             "$bin"/irecovery -f "$BOOT_DIR/trustcache.img4"
             "$bin"/irecovery -c firmware
         fi
-        echo_text "Sending kernelcache"
+        echo_text "Sending kernelcache..."
         "$bin"/irecovery -f "$BOOT_DIR/kernelcache.img4"
+        echo_text "Setting boot-args via setenvnp..."
+        "$bin"/irecovery -c "setenvnp boot-args rd=md0 debug=0x2014e -v wdt=-1" \
+            || "$bin"/irecovery -c "setenv boot-args rd=md0 debug=0x2014e -v wdt=-1" \
+            || echo_warn "setenvnp/setenv failed, kernel may not boot ramdisk"
         echo_text "Booting..."
         "$bin"/irecovery -c bootx
 
@@ -432,12 +421,55 @@ if [ -d "$SAVE_DIR" ]; then
     fi
 fi
 
+# ===== 移植自 LIK：设备代际 + 平台推导（用于 -J 条件）=====
+device_proc=0
+case "$check" in
+    0x8960)                   device_proc=7 ;;
+    0x7000|0x7001)            device_proc=8 ;;
+    0x8000|0x8001|0x8003)     device_proc=9 ;;
+    0x8010|0x8011)            device_proc=10 ;;
+    0x8015)                   device_proc=11 ;;
+esac
+
+device_model="${replace%ap}"
+target_vers_maj=$major
+target_vers_min=$minor
+
+platform=$(uname -s | tr '[:upper:]' '[:lower:]')
+[ "$platform" = "darwin" ] && platform="macos"
+
+echo_text "device_proc=$device_proc platform=$platform major=$major"
 
 # ===== 关键改动 1：清工作区，但保留已保存的 ramdisk 子目录 =====
 rm -rf work 12rd; mkdir -p work sshramdisk
 find sshramdisk -maxdepth 1 -type f -delete 2>/dev/null || true
 
-"$bin"/img4tool -e -s resources/shsh/"${check}".shsh -m work/IM4M
+# ===== IM4M：优先从 resources/im4m/ 读现成的，失败回退到 shsh 提取 =====
+IM4M_FILE="$SCRIPT_DIR/resources/im4m/IM4M_${check}"
+
+if [ -f "$IM4M_FILE" ]; then
+    cp -v "$IM4M_FILE" work/IM4M
+    echo_text "Using prebuilt IM4M: $(basename "$IM4M_FILE") (CPID=${check})"
+else
+    if [ -f "resources/shsh/${check}.shsh" ]; then
+        echo_warn "Prebuilt IM4M not found at $IM4M_FILE, falling back to shsh extraction"
+        "$bin"/img4tool -e -s "resources/shsh/${check}.shsh" -m work/IM4M || {
+            echo_error "Failed to extract IM4M from resources/shsh/${check}.shsh"
+            exit 1
+        }
+        echo_text "Extracted IM4M from resources/shsh/${check}.shsh"
+    else
+        echo_error "No IM4M available for CPID=${check}"
+        echo_error "Place the IM4M file at: $IM4M_FILE"
+        echo_error "Or place the shsh at: $SCRIPT_DIR/resources/shsh/${check}.shsh"
+        exit 1
+    fi
+fi
+
+if [ ! -s work/IM4M ]; then
+    echo_error "work/IM4M is empty after IM4M preparation"
+    exit 1
+fi
 echo "$version" > sshramdisk/version.txt
 touch sshramdisk/"$replace"
 cd work
@@ -516,8 +548,8 @@ if [ -z "$ibss_ivkey" ] || [ -z "$ibec_ivkey" ]; then
 fi
 echo_text "iBSS/iBEC keys loaded (build: ${fwkey_build:-local ivkey})"
 
-"$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/iBSS[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]dfu[/]//')" -o work/iBSS.dec -k "$ibss_ivkey"
-"$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/iBEC[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]dfu[/]//')" -o work/iBEC.dec -k "$ibec_ivkey"
+"$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/iBSS[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]dfu[/]//')" -o work/iBSS.dec -k "$ibss_ivkey"
+"$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/iBEC[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]dfu[/]//')" -o work/iBEC.dec -k "$ibec_ivkey"
 
 if [ ! -s work/iBSS.dec ] || [ ! -s work/iBEC.dec ]; then
     echo_error "Failed to decrypt iBSS/iBEC (img4 -k produced no output)"
@@ -525,19 +557,37 @@ if [ ! -s work/iBSS.dec ] || [ ! -s work/iBEC.dec ]; then
     exit 1
 fi
 
-if ([ "$major" -eq 10 ] && [ "$minor" -lt 3 ] || [ "$major" -lt 10 ]) || ([ "$major" -le 12 ] && ([ "$deviceid" = 'iPad6,3' ] || [ "$deviceid" = 'iPad6,4' ] || [ "$deviceid" = 'iPad6,7' ] || [ "$deviceid" = 'iPad6,8' ] || [ "$deviceid" = 'iPad6,11' ] || [ "$deviceid" = 'iPad6,12' ])); then
+if ([ "$major" -eq 10 ] && [ "$minor" -lt 3 ] || [ "$major" -lt 10 ]) \
+   || ([ "$major" -le 12 ] && ([ "$deviceid" = 'iPad6,3' ] || [ "$deviceid" = 'iPad6,4' ] || [ "$deviceid" = 'iPad6,7' ] || [ "$deviceid" = 'iPad6,8' ] || [ "$deviceid" = 'iPad6,11' ] || [ "$deviceid" = 'iPad6,12' ])); then
+    # kairos（iOS <10 / 10.0-10.2 / A9(X) 到 12.x）
     "$bin"/kairos work/iBSS.dec work/iBSS.patched
-    "$img4" -i work/iBSS.patched -o sshramdisk/iBSS.img4 -M work/IM4M -A -T ibss
-    "$bin"/kairos work/iBEC.dec work/iBEC.patched -b "rd=md0 debug=0x2014e -v wdt=-1 `if [ "$check" = '0x8960' ] || [ "$check" = '0x7000' ] || [ "$check" = '0x7001' ]; then echo "nand-enable-reformat=1 -restore"; fi` `if [ "$major" -lt 10 ]; then echo "amfi=0xff cs_enforcement_disable=1"; fi`" -n
-    "$img4" -i work/iBEC.patched -o sshramdisk/iBEC.img4 -M work/IM4M -A -T ibec
+    "$bin"/img4 -i work/iBSS.patched -o sshramdisk/iBSS.img4 -M work/IM4M -T ibss -A
+
+    bootargs="rd=md0 debug=0x2014e -v wdt=-1"
+    if (( device_proc <= 8 )); then
+        bootargs+=" nand-enable-reformat=1 -restore"
+    fi
+    if [ "$major" -lt 10 ]; then
+        bootargs+=" amfi=0xff cs_enforcement_disable=1"
+    fi
+    "$bin"/kairos work/iBEC.dec work/iBEC.patched -b "$bootargs" -n
+    "$bin"/img4 -i work/iBEC.patched -o sshramdisk/iBEC.img4 -M work/IM4M -T ibec -A
+
 elif ([ "$deviceid" = 'iPad6,3' ] || [ "$deviceid" = 'iPad6,4' ] || [ "$deviceid" = 'iPad6,7' ] || [ "$deviceid" = 'iPad6,8' ] || [ "$deviceid" = 'iPad6,11' ] || [ "$deviceid" = 'iPad6,12' ]) && [ "$major" -eq 16 ]; then
     cp -v resources/16.4/"$replace"_16.4_iBSS.img4 sshramdisk/iBSS.img4
     cp -v resources/16.4/"$replace"_16.4_iBEC.img4 sshramdisk/iBEC.img4
+
 else
+    # iBoot64Patcher（标准流程）
     "$bin"/iBoot64Patcher work/iBSS.dec work/iBSS.patched
-    "$img4" -i work/iBSS.patched -o sshramdisk/iBSS.img4 -M work/IM4M -A -T ibss
-    "$bin"/iBoot64Patcher work/iBEC.dec work/iBEC.patched -b "rd=md0 debug=0x2014e -v wdt=-1 `if [ "$check" = '0x8960' ] || [ "$check" = '0x7000' ] || [ "$check" = '0x7001' ]; then echo "nand-enable-reformat=1 -restore"; fi`" -n
-    "$img4" -i work/iBEC.patched -o sshramdisk/iBEC.img4 -M work/IM4M -A -T ibec
+    "$bin"/img4 -i work/iBSS.patched -o sshramdisk/iBSS.img4 -M work/IM4M -T ibss -A
+
+    bootargs="rd=md0 debug=0x2014e -v wdt=-1"
+    if (( device_proc <= 8 )); then
+        bootargs+=" nand-enable-reformat=1 -restore"
+    fi
+    "$bin"/iBoot64Patcher work/iBEC.dec work/iBEC.patched -b "$bootargs"
+    "$bin"/img4 -i work/iBEC.patched -o sshramdisk/iBEC.img4 -M work/IM4M -T ibec -A
 fi
 
 if [[ "$iboot_only" == '0' ]]; then
@@ -547,58 +597,66 @@ if [[ "$iboot_only" == '0' ]]; then
             echo_error "Add: ${replace}_${version}_Kernelcache=\"<IV+KEY>\""
             exit 1
         fi
-        "$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/kernelcache.release/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1)" -o work/kernelcache.im4p -k "$kernelcache_ivkey" -D
-        "$img4" -i work/kernelcache.im4p -o sshramdisk/kernelcache.img4 -M work/IM4M -T rkrn
+        "$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/kernelcache.release/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1)" -o work/kernelcache.im4p -k "$kernelcache_ivkey" -D
+        "$bin"/img4 -i work/kernelcache.im4p -o sshramdisk/kernelcache.img4 -M work/IM4M -T rkrn
     else
-        "$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/kernelcache.release/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1)" -o work/kcache.raw
+        "$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/kernelcache.release/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1)" -o work/kcache.raw
         "$bin"/KPlooshFinder work/kcache.raw work/kcache.patched
         "$bin"/kerneldiff work/kcache.raw work/kcache.patched work/kc.bpatch
-        "$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/kernelcache.release/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1)" -o sshramdisk/kernelcache.img4 -M work/IM4M -T rkrn -P work/kc.bpatch `if [ "$(uname)" = 'Linux' ]; then echo "-J"; fi`
+
+        # -J 条件对齐 LIK：A10+ 或 (Linux && iOS >= 14)
+        img4_j_flag=""
+        if (( device_proc >= 10 )) || { [ "$platform" = "linux" ] && (( target_vers_maj >= 14 )); }; then
+            img4_j_flag="-J"
+        fi
+        echo_text "kernelcache -J flag: ${img4_j_flag:-none}"
+
+        "$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/kernelcache.release/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1)" -o sshramdisk/kernelcache.img4 -M work/IM4M -T rkrn -P work/kc.bpatch $img4_j_flag
     fi
 
     if [ "$major" -eq 10 ] && [ "$minor" -lt 3 ]; then
-        "$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/DeviceTree[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' | cut -d\> -f2 | cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]all_flash[.].*[.]production[/]//')" -o sshramdisk/devicetree.img4 -M work/IM4M -T rdtr
+        "$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/DeviceTree[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' | cut -d\> -f2 | cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]all_flash[.].*[.]production[/]//')" -o sshramdisk/devicetree.img4 -M work/IM4M -T rdtr
     elif [ "$major" -lt 10 ]; then
         if [ -z "$devicetree_ivkey" ]; then
             echo_error "DeviceTree ivkey missing in resources/ivkey (needed for iOS < 10)"
             echo_error "Add: ${replace}_${version}_DeviceTree=\"<IV+KEY>\""
             exit 1
         fi
-        "$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/DeviceTree[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' | cut -d\> -f2 | cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]all_flash[.].*[.]production[/]//')" -o work/dtree.raw -k "$devicetree_ivkey"
-        "$img4" -i work/dtree.raw -o sshramdisk/devicetree.img4 -A -M work/IM4M -T rdtr
+        "$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/DeviceTree[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' | cut -d\> -f2 | cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]all_flash[.].*[.]production[/]//')" -o work/dtree.raw -k "$devicetree_ivkey"
+        "$bin"/img4 -i work/dtree.raw -o sshramdisk/devicetree.img4 -A -M work/IM4M -T rdtr
     else
-        "$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/DeviceTree[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]//')" -o sshramdisk/devicetree.img4 -M work/IM4M -T rdtr
+        "$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/DeviceTree[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]//')" -o sshramdisk/devicetree.img4 -M work/IM4M -T rdtr
     fi
 
     if [ "$major" -ge 16 ]; then
-        "$img4" -i work/"$(awk "/""${replace}""/{x=1}x&&/sep-firmware[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]//')" -o sshramdisk/sep-firmware.img4 -M work/IM4M -T rsep
+        "$bin"/img4 -i work/"$(awk "/""${replace}""/{x=1}x&&/sep-firmware[.]/{print;exit}" work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | sed 's/Firmware[/]all_flash[/]//')" -o sshramdisk/sep-firmware.img4 -M work/IM4M -T rsep
     fi
 
     if [ "$(uname)" = 'Darwin' ]; then
         if [ "$major" -ge 12 ]; then
-            "$img4" -i work/"$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)".trustcache -o sshramdisk/trustcache.img4 -M work/IM4M -T rtsc
+            "$bin"/img4 -i work/"$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)".trustcache -o sshramdisk/trustcache.img4 -M work/IM4M -T rtsc
         fi
         if [ "$major" -lt 10 ]; then
             if [ -z "$restoreramdisk_ivkey" ]; then
                 echo_error "RestoreRamDisk ivkey missing in resources/ivkey (needed for iOS < 10)"
                 exit 1
             fi
-            "$img4" -i work/"$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" -o work/ramdisk.dmg -k "$restoreramdisk_ivkey"
+            "$bin"/img4 -i work/"$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" -o work/ramdisk.dmg -k "$restoreramdisk_ivkey"
         else
-            "$img4" -i work/"$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" -o work/ramdisk.dmg
+            "$bin"/img4 -i work/"$(/usr/bin/plutil -extract "BuildIdentities".0."Manifest"."RestoreRamDisk"."Info"."Path" xml1 -o - work/BuildManifest.plist | grep '<string>' |cut -d\> -f2 |cut -d\< -f1 | head -1)" -o work/ramdisk.dmg
         fi
     else
         if [ "$major" -ge 12 ]; then
-            "$img4" -i work/"$("$bin"/PlistBuddy work/BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')".trustcache -o sshramdisk/trustcache.img4 -M work/IM4M -T rtsc
+            "$bin"/img4 -i work/"$("$bin"/PlistBuddy work/BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')".trustcache -o sshramdisk/trustcache.img4 -M work/IM4M -T rtsc
         fi
         if [ "$major" -lt 10 ]; then
             if [ -z "$restoreramdisk_ivkey" ]; then
                 echo_error "RestoreRamDisk ivkey missing in resources/ivkey (needed for iOS < 10)"
                 exit 1
             fi
-            "$img4" -i work/"$("$bin"/PlistBuddy work/BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" -o work/ramdisk.dmg -k "$restoreramdisk_ivkey"
+            "$bin"/img4 -i work/"$("$bin"/PlistBuddy work/BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" -o work/ramdisk.dmg -k "$restoreramdisk_ivkey"
         else
-            "$img4" -i work/"$("$bin"/PlistBuddy work/BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" -o work/ramdisk.dmg
+            "$bin"/img4 -i work/"$("$bin"/PlistBuddy work/BuildManifest.plist -c "Print BuildIdentities:0:Manifest:RestoreRamDisk:Info:Path" | sed 's/"//g')" -o work/ramdisk.dmg
         fi
     fi
 
@@ -670,7 +728,7 @@ if [[ "$iboot_only" == '0' ]]; then
                 exit 1
             fi
             "$bin"/pzb -g "$rdpath" "$ipswurl12"
-            "$img4" -i "$rdpath" -o ramdisk12.dmg
+            "$bin"/img4 -i "$rdpath" -o ramdisk12.dmg
             "$bin"/hfsplus ramdisk12.dmg extract usr/lib/libiconv.2.dylib libiconv.2.dylib
             "$bin"/hfsplus ramdisk12.dmg extract usr/lib/libcharset.1.dylib libcharset.1.dylib
             [ -f libiconv.2.dylib ] && [ -f libcharset.1.dylib ]
@@ -739,17 +797,17 @@ if [[ "$iboot_only" == '0' ]]; then
 
     # --- 签名 rdsk ---
     echo_text "Signing ramdisk.img4 (rdsk)"
-    "$img4" -i work/ramdisk.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -A -T rdsk
+    "$bin"/img4 -i work/ramdisk.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -T rdsk -A
     if [ "$(uname)" = 'Darwin' ]; then
         if [ "$major" -eq 16 ] && [ "$minor" -ge 1 ] || [ "$major" -gt 16 ]; then
-            "$img4" -i work/ramdisk1.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -A -T rdsk
+            "$bin"/img4 -i work/ramdisk1.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -T rdsk -A
         else
-            "$img4" -i work/ramdisk.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -A -T rdsk
+            "$bin"/img4 -i work/ramdisk.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -T rdsk -A
         fi
     else
-        "$img4" -i work/ramdisk.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -A -T rdsk
+        "$bin"/img4 -i work/ramdisk.dmg -o sshramdisk/ramdisk.img4 -M work/IM4M -T rdsk -A
     fi
-    rm -rf work 12rd
+
 
     # ===== 关键改动 2：统一把 sshramdisk/ 根目录下所有文件移到 <ECID>-<Device>-<Version>/ =====
     mkdir -p "$SAVE_DIR"

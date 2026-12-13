@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 pwd
@@ -40,6 +41,7 @@ updateDarwin() {
     sleep 2
     log "Please make sure that the application is placed in /Applications and isn't running right now as it would replace the Ramdisque application binary."
     log "Waiting 5s...If you're still running a task and can't quit, press Ctrl + C"
+    sleep 7
     warn "Killing Ramdisque..."
     killall Ramdisque
     useproxy

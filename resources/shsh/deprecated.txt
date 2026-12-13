@@ -1,0 +1,1 @@
+This script uses pre-made IM4Ms from Legacy-iOS-Kit, I'll save the shsh-es, in case of future use.

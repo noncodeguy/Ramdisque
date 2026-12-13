@@ -79,7 +79,7 @@ EOF
 WHATSYOURSYSTEM=$(uname)
 if [[ "$WHATSYOURSYSTEM" == 'Darwin' ]]; then
     set +e
-    killall diskimages-helper > /dev/null 2>&1
+    killall -9 diskimages-helper > /dev/null 2>&1
     set -e
     log "It's normal to see a 'diskimages-helper error here, no worries"
 fi
@@ -129,62 +129,154 @@ fi
 
 nr_expand_inject_ramdisk() {
     local stock_dmg="$1"
-    local ssh_tar_gz="$2"
+    local ssh_tar="$2"
+    local mount_pt="${3:-/tmp/NewRamdiskRD}"
+    local gtar_bin="${4:-$bin/gtar}"
 
-    [[ -s "$stock_dmg" ]] || { warn "ramdisk expand: missing $stock_dmg" >&2; return 1; }
-    [[ -s "$ssh_tar_gz" ]] || { warn "ramdisk expand: missing $ssh_tar_gz" >&2; return 1; }
+    [[ -s "$stock_dmg" ]] || { error "ramdisk expand: missing $stock_dmg"; return 1; }
+    [[ -s "$ssh_tar" ]] || { eerror "ramdisk expand: missing $ssh_tar"; return 1; }
 
-    local stock_bytes
+    # headroom 保留用户原有的大值：iOS 18 ramdisk + ssh64e.tar.gz 解压后 200MB+
+    local stock_bytes headroom max_bytes target_bytes size_m
     if [[ "$(uname)" == 'Darwin' ]]; then
         stock_bytes="$(stat -f%z "$stock_dmg")"
     else
         stock_bytes="$(stat -c%s "$stock_dmg")"
     fi
+    
+    headroom=$((200 * 1024 * 1024))
+    max_bytes=$((276 * 1024 * 1024))
+    target_bytes=$((stock_bytes + headroom))
+    ((target_bytes < 256 * 1024 * 1024)) && target_bytes=$((256 * 1024 * 1024))
+    ((target_bytes > max_bytes)) && target_bytes=$max_bytes
+    ((target_bytes <= stock_bytes)) && target_bytes=$((stock_bytes + 32 * 1024 * 1024))
+    size_m=$(( (target_bytes + 1024 * 1024 - 1) / (1024 * 1024) ))
+    
+    log "ramdisk expand: stock=${stock_bytes} target=${size_m}m"
 
-    # 【必修 2】headroom 从 80MB 提到 256MB，下限 384MB
-    # ssh64e.tar.gz 解压后 150~250MB，88MB headroom 必炸
-    local target_bytes=$((stock_bytes + 256 * 1024 * 1024))
-    ((target_bytes < 384 * 1024 * 1024)) && target_bytes=$((384 * 1024 * 1024))
-    local target_mb=$((target_bytes / 1024 / 1024))
+    _nr_force_detach_mp() {
+        hdiutil detach -force "$1" >/dev/null 2>&1 || true
+    }
 
-    log "ramdisk expand (hdiutil): stock=${stock_bytes} → target=${target_bytes} (${target_mb}m)"
+    _nr_inject_at() {
+        local mp="$1"
+        "$gtar_bin" -x --no-overwrite-dir -f "$ssh_tar" -C "$mp/" \
+            || { error "gtar extract into $mp failed"; return 1; }
+        if [[ -f "$mp/usr/bin/mount_ich" ]]; then
+            chmod 755 "$mp/usr/bin/mount_ich"
+            log "mount_ich present in ramdisk"
+        else
+            warn "usr/bin/mount_ich missing from ssh tar"
+        fi
+    }
 
-    # 备份原始文件：hdiutil resize 是 in-place 修改，失败后原 dmg 已被改大
-    cp -p "$stock_dmg" "${stock_dmg}.orig"
+    _nr_find_apfs() {
+        awk '
+            /EF57347C-0000-11AA-AA11-0030654/ { print $1; exit }
+            /Apple_APFS/ { print $1; exit }
+        '
+    }
 
-    # 【必修 3】-size 用 MB 后缀，纯字节数在部分 macOS 版本报 Invalid argument
-    if ! hdiutil resize -size "${target_mb}m" "$stock_dmg" < /dev/null; then
-        mv -f "${stock_dmg}.orig" "$stock_dmg"
-        error "hdiutil resize failed on $stock_dmg" >&2
+    # ── Method A：truncate 文件 + diskutil apfs resizeContainer ──
+    if ((target_bytes > stock_bytes)); then
+        cp -p "$stock_dmg" "${stock_dmg}.bak"
+        truncate -s "$target_bytes" "$stock_dmg"
+    fi
+
+    local attach_out apfs_disk
+    if attach_out="$(hdiutil attach -nomount -owners off \
+        -imagekey diskimage-class=CRawDiskImage "$stock_dmg" 2>/dev/null)"; then
+        apfs_disk="$(_nr_find_apfs <<<"$attach_out")"
+        if [[ -n "$apfs_disk" ]] && diskutil apfs resizeContainer "$apfs_disk" 0 >/dev/null 2>&1; then
+            hdiutil detach -force "$apfs_disk" >/dev/null 2>&1 || true
+            rm -f "${stock_dmg}.bak"
+            log "ramdisk expand: method A (resizeContainer) OK"
+            _nr_force_detach_mp "$mount_pt"
+            mkdir -p "$mount_pt"
+            hdiutil attach -mountpoint "$mount_pt" -owners off \
+                -imagekey diskimage-class=CRawDiskImage "$stock_dmg" >/dev/null
+            _nr_inject_at "$mount_pt" || { _nr_force_detach_mp "$mount_pt"; return 1; }
+            _nr_force_detach_mp "$mount_pt"
+            return 0
+        fi
+        local d
+        d="$(awk '/^\/dev\//{print $1; exit}' <<<"$attach_out")"
+        [[ -n "$d" ]] && hdiutil detach -force "$d" >/dev/null 2>&1 || true
+        warn "ramdisk expand: method A failed — trying method B"
+    else
+        warn "ramdisk expand: method A attach failed — trying method B"
+    fi
+
+    if [[ -f "${stock_dmg}.bak" ]]; then
+        mv -f "${stock_dmg}.bak" "$stock_dmg"
+    fi
+
+    # ── Method B：srcfolder 创建新 APFS 镜像 ──
+    local stock_mp="/tmp/NewRamdiskStock$$"
+    local out_base="/tmp/NewRamdiskOut$$"
+    _nr_force_detach_mp "$stock_mp"
+    rm -rf "$stock_mp"
+    mkdir -p "$stock_mp"
+
+    if ! hdiutil attach -mountpoint "$stock_mp" -owners off \
+        -imagekey diskimage-class=CRawDiskImage "$stock_dmg" >/dev/null 2>&1 \
+        && ! hdiutil attach -mountpoint "$stock_mp" -owners off "$stock_dmg" >/dev/null 2>&1; then
+        error "ramdisk expand: cannot mount stock ramdisk"
+        rmdir "$stock_mp" 2>/dev/null || true
         return 1
     fi
 
-    # 【必修 1】attach 参数顺序：options 在前，image 必须是最后一个 positional
-    local mnt
-    mnt="$(mktemp -d /tmp/nr-ramdisk.XXXXXX)"
-    if ! hdiutil attach -mountpoint "$mnt" -owners off \
-            -imagekey diskimage-class=CRawDiskImage "$stock_dmg" \
-            >/dev/null < /dev/null; then
-        mv -f "${stock_dmg}.orig" "$stock_dmg"
-        rmdir "$mnt" 2>/dev/null || true
-        error "hdiutil attach failed on $stock_dmg" >&2
+    rm -f "${out_base}.dmg" "$out_base"
+    if ! hdiutil create \
+        -size "${size_m}m" \
+        -imagekey diskimage-class=CRawDiskImage \
+        -format UDRW \
+        -fs APFS \
+        -layout NONE \
+        -srcfolder "$stock_mp" \
+        -copyuid root \
+        "$out_base" >/dev/null; then
+        _nr_force_detach_mp "$stock_mp"
+        rm -rf "$stock_mp"
+        error "ramdisk expand: method B hdiutil create failed"
         return 1
     fi
+    _nr_force_detach_mp "$stock_mp"
+    rm -rf "$stock_mp"
 
-    if ! "$GTAR" -x --no-overwrite-dir -f "$ssh_tar_gz" -C "$mnt/" < /dev/null; then
-        hdiutil detach -force "$mnt" >/dev/null 2>&1 || true
-        rmdir "$mnt" 2>/dev/null || true
-        mv -f "${stock_dmg}.orig" "$stock_dmg"
-        error "gtar extract into ramdisk failed (target too small? ${target_mb}m)" >&2
-        return 1
+    local created=""
+    for cand in "${out_base}.dmg" "$out_base" "${out_base}.sparseimage"; do
+        if [[ -f "$cand" ]]; then
+            created="$cand"
+            break
+        fi
+    done
+    [[ -n "$created" ]] || { error "ramdisk expand: method B produced no image"; return 1; }
+
+    local converted="/tmp/NewRamdiskConv$$"
+    rm -f "${converted}.dmg" "$converted"
+    if hdiutil convert "$created" -format UDRW -o "$converted" >/dev/null; then
+        rm -f "$created"
+        if [[ -f "${converted}.dmg" ]]; then
+            mv -f "${converted}.dmg" "$stock_dmg"
+        else
+            mv -f "$converted" "$stock_dmg"
+        fi
+    else
+        mv -f "$created" "$stock_dmg"
     fi
 
-    hdiutil detach -force "$mnt" < /dev/null \
-        || { error "hdiutil detach failed on $mnt" >&2; return 1; }
-    rmdir "$mnt" 2>/dev/null || true
-
-    rm -f "${stock_dmg}.orig"
-    log "ramdisk expand: hdiutil OK"
+    log "ramdisk expand: method B (srcfolder) OK (${size_m}m)"
+    _nr_force_detach_mp "$mount_pt"
+    mkdir -p "$mount_pt"
+    if ! hdiutil attach -mountpoint "$mount_pt" -owners off \
+        -imagekey diskimage-class=CRawDiskImage "$stock_dmg" >/dev/null 2>&1 \
+        && ! hdiutil attach -mountpoint "$mount_pt" -owners off "$stock_dmg" >/dev/null 2>&1; then
+        error "ramdisk expand: cannot mount expanded ramdisk for inject"
+        return 1
+    fi
+    _nr_inject_at "$mount_pt" || { _nr_force_detach_mp "$mount_pt"; return 1; }
+    _nr_force_detach_mp "$mount_pt"
     return 0
 }
 
@@ -348,7 +440,7 @@ boot_via_usbliter8ctl() {
     local tmp logpid
     tmp="$(mktemp -t usbliter8ctl-boot.XXXXXX)"
     log "usbliter8ctl boot $(basename "$image")"
-    python3 "$USBLITER8CTL" boot "$image" >"$tmp" 2>&1 &
+    python3.11 "$USBLITER8CTL" boot "$image" >"$tmp" 2>&1 &
     logpid=$!
     for _ in $(seq 1 25); do
         if ! kill -0 "$logpid" 2>/dev/null; then
@@ -384,7 +476,7 @@ fwkey_fetch() {
     mkdir -p "$cache_dir"
 
     if [[ -s "$cache_file" ]]; then
-        if python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file" 2>/dev/null; then
+        if python3.11 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file" 2>/dev/null; then
             echo "fwkey: using cached $cache_file" >&2
             printf '%s\n' "$cache_file"
             return 0
@@ -401,7 +493,7 @@ fwkey_fetch() {
         return 1
     fi
 
-    if ! python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file.tmp" 2>/dev/null; then
+    if ! python3.11 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get('keys') else 1)" "$cache_file.tmp" 2>/dev/null; then
         echo "fwkey: invalid JSON from $url" >&2
         rm -f "$cache_file.tmp"
         return 1
@@ -435,7 +527,7 @@ decrypt_im4p() {
     local fwkey_out=""
 
     if fwkey_json="$(fwkey_fetch "$PRODUCT" "$BUILD")"; then
-        if fwkey_out="$(python3 "$fwkey_py" "$fwkey_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
+        if fwkey_out="$(python3.11 "$fwkey_py" "$fwkey_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
             :
         else
             warn "$json_key: LIK key lookup failed: $fwkey_out"
@@ -446,7 +538,7 @@ decrypt_im4p() {
     if [[ -z "$fwkey_out" ]]; then
         local local_json="$NR_RESOURCES/firmwares.json"
         if [[ -f "$local_json" ]]; then
-            if fwkey_out="$(python3 "$fwkey_py" "$local_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
+            if fwkey_out="$(python3.11 "$fwkey_py" "$local_json" "$PRODUCT" "$BUILD" "$json_key" 2>&1)"; then
                 :
             else
                 warn "$json_key: local firmwares.json lookup failed: $fwkey_out"
@@ -491,7 +583,7 @@ decrypt_im4p() {
 }
 
 # ===== 工具检查 =====
-for tool in "$IRECOVERY" "$PZB" "$IMG4" "$GTAR" "$TC" "$JQ" curl ipsw python3; do
+for tool in "$IRECOVERY" "$PZB" "$IMG4" "$GTAR" "$TC" "$JQ" curl ipsw python3.11; do
     if [[ "$tool" == */* ]]; then
         [[ -x "$tool" ]] || { error "missing required tool: $tool" >&2; exit 1; }
     else
@@ -598,7 +690,7 @@ build_ramdisk() {
         )
     fi
 
-    MANIFEST_INFO="$(python3 "$NR_PATCH/parse_manifest.py" "$MANIFEST" "$MODEL")"
+    MANIFEST_INFO="$(python3.11 "$NR_PATCH/parse_manifest.py" "$MANIFEST" "$MODEL")"
 
     manifest_path() {
         awk -F= -v key="$1" '$1 == key { print substr($0, length(key) + 2); exit }' \
@@ -657,7 +749,7 @@ build_ramdisk() {
         exit 0
     fi
 
-    IM4M="${IM4M_OVERRIDE:-$NR_RESOURCES/IM4M_$CPID}"
+    IM4M="${IM4M_OVERRIDE:-$NR_RESOURCES/im4m/IM4M_$CPID}"
     [[ -f "$IM4M" ]] || {
         error "missing IM4M ticket: $IM4M" >&2
         error "Provide one with --im4m /path/to/IM4M (or APTicket.der)." >&2
@@ -758,8 +850,8 @@ build_ramdisk() {
 
     # --- 统一解密与打补丁 ---
     decrypt_im4p "$WORK/iBEC.im4p" "$WORK/iBEC.raw" "iBEC"
-    python3 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBEC.raw" "$OUT/iBEC.patched.raw" --mode ibec
-    python3 "$NR_PATCH/finalize_iboot.py" \
+    python3.11 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBEC.raw" "$OUT/iBEC.patched.raw" --mode ibec
+    python3.11 "$NR_PATCH/finalize_iboot.py" \
         --stock "$WORK/iBEC.raw" \
         --input "$OUT/iBEC.patched.raw" \
         --output "$OUT/iBoot.patched.bin" \
@@ -767,8 +859,8 @@ build_ramdisk() {
 
     if ((USE_IBSS)); then
         decrypt_im4p "$WORK/iBSS.im4p" "$WORK/iBSS.raw" "iBSS"
-        python3 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBSS.raw" "$OUT/iBSS.patched.raw" --mode ibss
-        python3 "$NR_PATCH/finalize_iboot.py" \
+        python3.11 "$NR_PATCH/iboot_patchfinder.py" "$WORK/iBSS.raw" "$OUT/iBSS.patched.raw" --mode ibss
+        python3.11 "$NR_PATCH/finalize_iboot.py" \
             --stock "$WORK/iBSS.raw" \
             --input "$OUT/iBSS.patched.raw" \
             --output "$BOOTCHAIN/iBSS.patched.bin" \
@@ -808,13 +900,13 @@ build_ramdisk() {
 
     if ((HAS_SPTM)); then
         decrypt_im4p "$WORK/SPTM.im4p" "$WORK/SPTM.raw" "SPTM"
-        python3 "$NR_PATCH/sptm_patchfinder.py" "$WORK/SPTM.raw" "$OUT/SPTM.patched.raw"
+        python3.11 "$NR_PATCH/sptm_patchfinder.py" "$WORK/SPTM.raw" "$OUT/SPTM.patched.raw"
         "$IMG4" -i "$OUT/SPTM.patched.raw" -o "$BOOTCHAIN/sptm.img4" -A -T sptm -M "$IM4M"
         log "patched SPTM"
     fi
     if ((HAS_TXM)); then
         decrypt_im4p "$WORK/TXM.im4p" "$WORK/TXM.raw" "TXM"
-        python3 "$NR_PATCH/txm_patchfinder.py" "$WORK/TXM.raw" "$OUT/TXM.patched.raw"
+        python3.11 "$NR_PATCH/txm_patchfinder.py" "$WORK/TXM.raw" "$OUT/TXM.patched.raw"
         "$IMG4" -i "$OUT/TXM.patched.raw" -o "$BOOTCHAIN/txm.img4" -A -T trst -M "$IM4M" \
             || "$IMG4" -i "$OUT/TXM.patched.raw" -o "$BOOTCHAIN/txm.img4" -A -M "$IM4M"
         log "patched TXM"
@@ -823,8 +915,9 @@ build_ramdisk() {
     # --- Expand stock RestoreRamDisk, inject SSH ---
     nr_expand_inject_ramdisk \
         "$WORK/ramdisk.dmg" \
-        "$ROOT/resources/sshtars/ssh64e.tar.gz" 
-
+        "$ROOT/resources/sshtars/ssh64e.tar.gz" \
+        /tmp/NewRamdiskRD \
+        "$GTAR"
     "$IMG4" -i "$WORK/RestoreTrustCache.im4p" -o "$NR_WORK/trustcache.bin"
     rm -rf "$NR_WORK/sshtar"
     mkdir -p "$NR_WORK/sshtar"
@@ -840,7 +933,7 @@ build_ramdisk() {
     "$IMG4" -i "$WORK/trustcache.bin" -o "$BOOTCHAIN/trustcache.img4" -A -T rtsc -M "$IM4M"
     "$IMG4" -i "$WORK/ramdisk.dmg" -o "$BOOTCHAIN/ramdisk.img4" -A -T rdsk -M "$IM4M"
     "$IMG4" -i "$WORK/DeviceTree.im4p" -o "$BOOTCHAIN/devicetree.img4" -T rdtr -M "$IM4M"
-
+    
     if ((WITH_FW)); then
         for component in PMP AOP ANE AVE ISP GFX SIO; do
             [[ -f "$WORK/$component.im4p" ]] || continue
@@ -852,12 +945,12 @@ build_ramdisk() {
     wrap_kernel() {
         local raw_path="$1"
         local output_path="$2"
-        python3 "$NR_PATCH/wrap_kernel.py" \
+        python3.11 "$NR_PATCH/wrap_kernel.py" \
             "$raw_path" "$WORK/KernelCache.im4p" "$output_path" "$IM4M"
     }
 
     wrap_kernel "$WORK/kernelcache.raw" "$BOOTCHAIN/kernelcache.img4.stock"
-    python3 "$NR_PATCH/apply_kernel_patches.py" \
+    python3.11 "$NR_PATCH/apply_kernel_patches.py" \
         "$WORK/kernelcache.raw" \
         --output "$OUT/kernelcache.patched.raw" \
         --kpf-set "$KPF_SET" \
@@ -903,7 +996,7 @@ build_ramdisk() {
     fi
 
     PREFLIGHT=(
-        python3 "$NR_PATCH/preflight.py"
+        python3.11 "$NR_PATCH/preflight.py"
         --bootchain "$BOOTCHAIN"
         --stock-iboot "$WORK/iBEC.raw"
         --expected-board "$MODEL"
@@ -954,7 +1047,7 @@ load_ramdisk() {
         #   ctl boot iBSS → irecovery iBEC → go → Recovery payloads
         log "Sending iBSS → iBEC (Option B; usbliter8ctl)..."
         if [[ -n "${USBLITER8CTL:-}" && -f "$USBLITER8CTL" ]]; then
-            python3 "$USBLITER8CTL" boot "$BOOTCHAIN/iBSS.patched.bin" || true
+            python3.11 "$USBLITER8CTL" boot "$BOOTCHAIN/iBSS.patched.bin" || true
         else
             "$USBLITER8_BOOT" "$BOOTCHAIN/iBSS.patched.bin"
         fi

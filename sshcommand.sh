@@ -2149,7 +2149,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
     # ===== 按版本选 patcher =====
     # 15.0 - 18.2 → gestaltpatcher
     # 18.2 以上    → gestaltpatcher2
-    if [ "$vers_maj" -gt 18 ] || { [ "$vers_maj" -eq 18 ] && [ "$vers_min" -gt 2 ]; }; then
+    if [ "$vers_maj" -gt 18 ] || { [ "$vers_maj" -eq 18 ] && [ "$vers_min" -gt 5 ]; }; then
         patcher="gestaltpatcher2"
     else
         patcher="gestaltpatcher"

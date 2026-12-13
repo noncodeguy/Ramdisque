@@ -217,32 +217,83 @@ class RunningDialog(QDialog):
             QPushButton:pressed { background-color: #0066CC; }
         """)
 
+    def get_ansi_color(self, code):
+        # 基础 16 色，针对 macOS 的 tput 优化
+        basic_colors = {
+            0: "#000000", 1: "#800000", 2: "#008000", 3: "#808000",
+            4: "#000080", 5: "#800080", 6: "#008080", 7: "#c0c0c0",
+            8: "#808080", 9: "#FF453A", 10: "#32D74B", 11: "#FFD60A", 
+            12: "#0A84FF", 13: "#BF5AF2", 14: "#64D2FF", 15: "#FFFFFF"
+        }
+        if code in basic_colors:
+            return QColor(basic_colors[code])
+            
+        if 16 <= code <= 231:
+            # 6x6x6 颜色立方
+            code -= 16
+            r = (code // 36) * 51
+            g = ((code % 36) // 6) * 51
+            b = (code % 6) * 51
+            return QColor(r, g, b)
+            
+        if 232 <= code <= 255:
+            # 灰阶
+            gray = 8 + (code - 232) * 10
+            return QColor(gray, gray, gray)
+            
+        return QColor("#CCCCCC")
+
     def append_log(self, text):
         cursor = self.log_text.textCursor()
         cursor.movePosition(QTextCursor.End)
         
-        parts = re.split(r'(\x1b\[[0-9;]*m)', text)
+        # 匹配 \x1b[...m (颜色) 和 \x1b(... (字符集切换)
+        parts = re.split(r'(\x1b\[[0-9;]*m|\x1b\([A-Za-z0-9])', text)
         
         fmt = QTextCharFormat()
         fmt.setForeground(QColor("#CCCCCC"))
         
-        color_map = {
-            '30': '#000000', '31': '#FF453A', '32': '#32D74B', '33': '#FFD60A', 
-            '34': '#0A84FF', '35': '#BF5AF2', '36': '#64D2FF', '37': '#FFFFFF',
-            '90': '#888888', '91': '#FF5A4F', '92': '#4CD964', '93': '#FFEB3B', 
-            '94': '#5AC8FA', '95': '#D0A0FF', '96': '#8FE3FF', '97': '#FFFFFF'
-        }
-
         for part in parts:
             if not part:
                 continue
+            
             if part.startswith('\x1b['):
-                codes = part[2:-1].split(';')
-                for code in codes:
-                    if code == '0' or code == '':
+                codes_str = part[2:-1]
+                if not codes_str: # \x1b[m
+                    fmt.setForeground(QColor("#CCCCCC"))
+                    continue
+                    
+                codes = codes_str.split(';')
+                i = 0
+                while i < len(codes):
+                    c = codes[i]
+                    if c == '0' or c == '':
                         fmt.setForeground(QColor("#CCCCCC"))
-                    elif code in color_map:
-                        fmt.setForeground(QColor(color_map[code]))
+                        i += 1
+                    elif c == '38' and i + 2 < len(codes) and codes[i+1] == '5':
+                        # 256色
+                        color_idx = int(codes[i+2])
+                        fmt.setForeground(self.get_ansi_color(color_idx))
+                        i += 3
+                    elif c == '39':
+                        # 默认颜色
+                        fmt.setForeground(QColor("#CCCCCC"))
+                        i += 1
+                    elif c.isdigit() and int(c) in range(30, 38):
+                        # 标准 8色
+                        color_idx = int(c) - 30
+                        fmt.setForeground(self.get_ansi_color(color_idx))
+                        i += 1
+                    elif c.isdigit() and int(c) in range(90, 98):
+                        # 亮色 8色
+                        color_idx = int(c) - 90 + 8
+                        fmt.setForeground(self.get_ansi_color(color_idx))
+                        i += 1
+                    else:
+                        i += 1
+            elif part.startswith('\x1b('):
+                # 忽略字符集切换，不显示
+                pass
             else:
                 cursor.insertText(part, fmt)
                 
@@ -496,7 +547,15 @@ class MainPage(QWidget):
         root.addWidget(w7)
 
     def act_check_update(self):
-        update_cmd = f"bash {BASE_DIR}/update.sh"
+        settings = self.get_settings_cb()
+        
+        if settings["proxy"]:
+            url = "https://gh-proxy.org/raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh"
+        else:
+            url = "https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh"
+            
+        update_cmd = f"curl -fsSL {url} -o /tmp/update.sh && chmod +x /tmp/update.sh && /tmp/update.sh"
+        
         try:
             subprocess.run([
                 "osascript", 
