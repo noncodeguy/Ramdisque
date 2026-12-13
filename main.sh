@@ -17,22 +17,6 @@ warn()  { echo "${color_Y}[WARNING] ${*:-}${color_N}"; }
 error() { echo "${color_R}[ERROR] ${*:-}${color_N}"; }
 count() { echo "${color_B} ${1}${color_N}"; }
 
-check_rosetta2() {
-    [ "$(uname -s)" = "Darwin" ] || return 0
-    [ "$(uname -m)" = "arm64" ] || return 0
-    log "Checking Rosetta 2 installation..."
-    if ! /usr/sbin/pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1; then
-        [ -d /Library/Apple/usr/libexec/oah ] || return 1
-    fi
-    /usr/bin/arch -x86_64 /usr/bin/true >/dev/null 2>&1 || return 1
-    return 0
-}
-
-if ! check_rosetta2; then
-    error "Rosetta 2 is not installed. Please install it in Terminal.app via 'softwareupdate --install-rosetta --agree-to-license'"
-    exit 1
-fi
-
 ver_ge() {
     local IFS=.
     local i
