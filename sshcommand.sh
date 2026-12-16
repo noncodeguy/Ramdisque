@@ -93,6 +93,29 @@ device_send_rdtar() {
     cat "$1" | "${SSH_CMD[@]}" "tar -xvf - -C /mnt1"
 }
 
+check_jelbrek() {
+    JB_ROOT="$SCRIPT_DIR/resources/sshtars"   
+    JB_DIR="$JB_ROOT/jailbreak"    
+    JB_TAR="$JB_ROOT/jelbrek.tar.xz"
+
+    if [ ! -d "$JB_DIR" ]; then
+        echo_text "Getting jailbreak resources..."
+        curl -L --progress-bar -o "$JB_TAR" \
+            "$proxy/noncodeguy/Ramdisque/main/resources/sshtars/jelbrek.tar.xz" \
+            || { echo_error "download failed"; exit 1; }
+
+        echo_text "Unzipping file..."
+        tar Jxvf "$JB_TAR" -C "$JB_ROOT" \
+            || { echo_error "extract failed"; exit 1; }
+
+        rm -f "$JB_TAR"
+        echo_text "Jailbreak resources downloaded"
+    else
+        echo_text "Found available jailbreak tars"
+    fi
+    jelbrek="$JD_DIR"
+}
+
 trap ERR_HANDLER EXIT
 
 if [ "$version" = "-h" ] || [ "$version" = "--help" ] || [ "$version" = "help" ]; then
@@ -106,7 +129,9 @@ if [ "$(uname)" = 'Darwin' ]; then
 fi
 chmod -R 777 "$(uname)" userdata > /dev/null 2>&1 || true
 
-if [ "$1" = 'jailbreak' ]; then
+if [ "$1" = 'check' ]; then
+    check_jelbrek
+elif [ "$1" = 'jailbreak' ]; then
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -193,7 +218,7 @@ if [ "$1" = 'jailbreak' ]; then
                 echo_text "* For this version, Aquila on Windows/Mac can also be used instead of this option."
                 echo_text "* https://ios.cfw.guide/installing-aquila/"
                 echo_text "* Sideloading aquila-app is also an option, especially if on Linux."
-                echo_text "* https://github.com/LukeZGD/aquila-app"
+                echo_text "* https://gh-proxy.org/github.com/LukeZGD/aquila-app"
             ;;
         esac
         if [[ "$(uname)" = 'Linux' ]]; then
@@ -207,12 +232,12 @@ if [ "$1" = 'jailbreak' ]; then
             echo_text "* For this version, use Aquila on Windows/Mac to jailbreak your device."
             echo_text "* https://ios.cfw.guide/installing-aquila/"
             echo_text "* Sideloading EverPwnage is also an option, especially if on Linux."
-            echo_text "* https://github.com/LukeZGD/EverPwnage"
+            echo_text "* https://gh-proxy.org/github.com/LukeZGD/EverPwnage"
             sleep 5
         ;;
         10.* )
             echo_text "* For this version, use socket to jailbreak your device."
-            echo_text "* https://github.com/staturnzz/socket"
+            echo_text "* https://gh-proxy.org/github.com/staturnzz/socket"
             exit 0
         ;;
         [7654]* | 3.2* | 3.1.3 )
@@ -233,7 +258,7 @@ if [ "$1" = 'jailbreak' ]; then
         ;;
         * )
             echo_warn "This version ($vers) is not supported for jailbreaking with ramdisk method."
-            echo_text "* Supported versions are: 3.1.3 to 9.3.4"
+            echo_text "* Supported versions are: 3.1 to 9.3.4"
             exit 1
         ;;
     esac
@@ -244,29 +269,8 @@ if [ "$1" = 'jailbreak' ]; then
     echo_text "Waiting 10s..."
     sleep 10
 
-    # 统一用 $DIR 绝对路径，不依赖 pwd
-    # ===== Jailbreak 资源：$DIR/resources 下检查/下载/解压 =====
-    JB_ROOT="$SCRIPT_DIR/resources"
-    JB_DIR="$JB_ROOT/jailbreak"            # tar 解压后的实际目录名（不是 jelbrek）
-    JB_TAR="$JB_ROOT/jelbrek.tar.xz"
-
-    if [ ! -d "$JB_DIR" ]; then
-        echo_text "Getting jailbreak resources..."
-        mkdir -p "$JB_ROOT"
-        curl -L --progress-bar -o "$JB_TAR" \
-            "$proxy/noncodeguy/Ramdisque/main/resources/sshtars/jelbrek.tar.xz" \
-            || { echo_error "download failed"; exit 1; }
-
-        echo_text "Unzipping file..."
-        tar Jxvf "$JB_TAR" -C "$JB_ROOT" \
-            || { echo_error "extract failed"; exit 1; }
-
-        rm -f "$JB_TAR"
-    fi
-
     jb="$JB_DIR/"
     jelbrek="$JB_DIR"
-    echo_text "Jailbreak resources downloaded"
 
     if [[ -n $("${SSH_CMD[@]}" "ls /mnt1/bin/bash 2>/dev/null") ]]; then
         case $vers in
@@ -479,7 +483,7 @@ elif [ "$1" = 'dump-blobs' ]; then
         echo_warn "Onboard SHSH blob dumping inside SSH ramdisk is not supported on iOS $version (32-bit devices)"
         echo_warn "The SHSH blob is stored at a NAND page location that rdisk0 head 4MB does not cover."
         echo_warn "Please use Legacy iOS Kit's 'Save SHSH Blobs -> Onboard Blobs' instead:"
-        echo_warn "  https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Saving-onboard-SHSH-blobs-of-current-iOS-version"
+        echo_warn "  https://gh-proxy.org/github.com/LukeZGD/Legacy-iOS-Kit/wiki/Saving-onboard-SHSH-blobs-of-current-iOS-version"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
             sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -488,7 +492,7 @@ elif [ "$1" = 'dump-blobs' ]; then
     fi
 
     if [ "$version" -ge 16 ]; then
-        echo_text "If your device is on 16.0+, it is recommended to use Legacy iOS Kit to dump fully useful blobs (in NORMAL mode via OpenSSH, not Ramdisk), go here for more details: https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Saving-onboard-SHSH-blobs-of-current-iOS-version"
+        echo_text "If your device is on 16.0+, it is recommended to use Legacy iOS Kit to dump fully useful blobs (in NORMAL mode via OpenSSH, not Ramdisk), go here for more details: https://gh-proxy.org/github.com/LukeZGD/Legacy-iOS-Kit/wiki/Saving-onboard-SHSH-blobs-of-current-iOS-version"
     fi
     BLOB_DEV=$(detect_blob_device)
     if [ -z "$BLOB_DEV" ]; then
@@ -1999,11 +2003,11 @@ elif [ "$1" = 'install-bootstrap789' ]; then
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
-    jelbrek="$SCRIPT_DIR/resources/sshtars/jailbreak"
+    check_jelbrek
     echo_text "Please read the message below:"
-    warn "This will install the jailbreak bootstrap with Cydia/Melder installed to your device."
-    warn "Do NOT continue if your device is not a 64-bit device on iOS 7/8/9! Also do this at your own risk."
-    warn "You might also need your device to be freshly restored/erased and never booted for this to work."
+    echo_warn "This will install the jailbreak bootstrap with Cydia/Melder installed to your device."
+    echo_warn "Do NOT continue if your device is not a 64-bit device on iOS 7/8/9! Also do this at your own risk."
+    echo_warn "You might also need your device to be freshly restored/erased and never booted for this to work."
     echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit..."
     sleep 10
     "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s1 /mnt1; /sbin/mount_hfs /dev/disk0s1s2 /mnt2"
@@ -2059,8 +2063,9 @@ elif [ "$1" = 'install-untether7' ]; then
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     echo_text "Please read the message below:"
-    warn "This will install the iOS 7 untether for your device and iOS version. Make sure that bootstrap is already installed."
-    warn "Do NOT continue if your device is not on iOS 7! Also do this at your own risk."
+    echo_warn "This will install the iOS 7 untether for your device and iOS version. Make sure that bootstrap is already installed."
+    echo_warn "Do NOT continue if your device is not on iOS 7! Also do this at your own risk."
+    check_jelbrek
     device_vers=$("${SSH_CMD[@]}" "sw_vers -productVersion")
     "${SSH_CMD[@]}" "/sbin/mount_hfs /dev/disk0s1s1 /mnt1"
     if [[ $device_vers != "7."* ]]; then
@@ -2088,8 +2093,11 @@ elif [ "$1" = 'install-openssh' ]; then
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     echo_text "Please read the message below:"
-    warn "This will install files for OpenSSH to your device. Make sure that your device is jailbroken, and filesystems are already mounted."
-    warn "Do NOT continue if your device is not jailbroken. Also do this at your own risk."
+    echo_warn "This will install files for OpenSSH to your device. Make sure that your device is jailbroken, and filesystems are already mounted."
+    echo_warn "Do NOT continue if your device is not jailbroken. Also do this at your own risk."
+    echo_text "Waiting 5s..."
+    sleep 6
+    check_jelbrek
     # A6 devices and below if/else codeblock
     "${SSH_CMD[@]}" "mount_filesystems pv"
     cp $jelbrek/openssh.tar.gz $jelbrek/openssl.tar.gz .
@@ -2146,13 +2154,10 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         exit 1
     fi
 
-    # ===== 按版本选 patcher =====
-    # 15.0 - 18.2 → gestaltpatcher
-    # 18.2 以上    → gestaltpatcher2
     if [ "$vers_maj" -gt 18 ] || { [ "$vers_maj" -eq 18 ] && [ "$vers_min" -gt 5 ]; }; then
-        patcher="gestaltpatcher2"
+        patcher="hactivate/gestaltpatcher2"
     else
-        patcher="gestaltpatcher"
+        patcher="hactivate/gestaltpatcher"
     fi
     patcher_path="$SCRIPT_DIR/resources/$patcher"
 
@@ -2267,6 +2272,22 @@ elif [ "$1" = 'gestalt-bypass' ]; then
 
     echo_text "MobileGestalt patched successfully"
     echo_warn "Reboot the device to apply changes"
+
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
+    exit
+elif [ "$1" = 'cert-bypass' ]; then
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+
+    echo_text "This bypass will push an activation certificate (.pem) file to 
 
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then

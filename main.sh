@@ -30,7 +30,20 @@ ver_ge() {
     return 0
 }
 
-MODEL=$("$BIN/ideviceinfo" -k ProductType       2>/dev/null || true)
+# MODEL：优先 ideviceinfo -k ProductType，每秒重试一次，最多 5 次
+# 读不到则从 irecovery 的 PRODUCT 字段读（irecovery 的 MODEL 字段是 board id，
+# 如 d10ap；PRODUCT 才是 iPod2,1 / iPhone9,1 这种 product type，
+# 且下游 gotodfu() 用 iPhone9*/iPhone10* 判断按钮方式，需要 product type）
+MODEL=""
+for _try in 1 2 3 4 5; do
+    MODEL=$("$BIN/ideviceinfo" -k ProductType 2>/dev/null | tr -d '[:space:]' || true)
+    [ -n "$MODEL" ] && break
+    sleep 1
+done
+if [ -z "$MODEL" ]; then
+    MODEL=$("$BIN"/irecovery -q 2>/dev/null | awk -F': ' '/^PRODUCT:/ {print $2; exit}' | tr -d '[:space:]' || true)
+fi
+
 VERSION=$("$BIN/ideviceinfo" -k ProductVersion  2>/dev/null || true)
 CHIP=$("$BIN/ideviceinfo" -k HardwarePlatform   2>/dev/null || true)
 UDID=$("$BIN/ideviceinfo" -k UniqueDeviceID     2>/dev/null || true)
@@ -66,8 +79,8 @@ gotodfu() {
                 log "Successfully entered DFU mode!"
                 break
             else
-                log "Failed entering DFU mode. Press Enter to restart tutorial..."
-                read -s
+                log "Failed entering DFU mode."
+                sleep 2
             fi
         done
     fi
@@ -199,7 +212,7 @@ assign_and_run() {
                 return
                 ;;
             # ---- A8 - A11 ----
-            0x8960|0x7000|0x7001|0x8000|0x8001|0x8003|0x8010|0x8011|0x8012|0x8015)
+            0x8960|0x7000|0x7001|0x8000|0x8001|0x8003|0x8010|0x8011|0x8015)
                 log "A8–A11 (CPID $cpid) → sshrd64"
                 iarch="$DIR/sshrd64.sh"
                 return
@@ -210,18 +223,8 @@ assign_and_run() {
                 iarch="$DIR/sshrd64e.sh"
                 return
                 ;;
-            # ---- A12X / A12Z ----
-            0x8027)
-                error "A12X/A12Z (CPID $cpid) is not supported."
-                return 1
-                ;;
-            # ---- A14 及以上 ----
-            0x8100|0x8101|0x8110|0x8111|0x8120|0x8130|0x8140|0x8150)
-                error "A14 and later (CPID $cpid) is not supported."
-                return 1
-                ;;
             *)
-                error "Unknown CPID: $cpid"
+                error "This CPID is unknown or unsupported: $cpid"
                 return 1
                 ;;
         esac
@@ -349,7 +352,12 @@ if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]
             exec_args+=("--kdfu")
             log "A5(X) device without checkm8-a5: forcing kDFU"
         elif [[ "$is_kdfu" == 1 ]]; then
-            exec_args+=("--kdfu")
+            if [[ "$MODEL" == "iPod2,1" || "$MODEL" == "iPod1,1" || "$MODEL" == "iPhone1,1" || "$MODEL" == "iPhone1,2" || "$MODEL" == "iPhone2,1" ]]; then
+                warn "32bit devices' kDFU does not support iPhone 2/3G and iPod 1/2. Skipping kDFU branch"
+                sleep 2
+            else
+                exec_args+=("--kdfu")
+            fi
         fi
     fi
     

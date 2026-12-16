@@ -14,11 +14,12 @@ SSH session after booting ramdisk in a new terminal window (only compatible with
 
 DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, file dumping, legacy jailbreak, OTA/Reset disabling...
 
-..and some extra sinister stuffs such as MobileGestalt Bypass (WIP), removing Setup.app and disabling thermal monitor. 
+..and some extra sinister stuffs such as MobileGestalt Bypass, removing Setup.app and disabling thermal monitor. 
 
 ## Supported Platforms
 
-Supported Platform: macOS, both Intel & Apple Silicon. Linux will be supported and distributed as an .AppImage file but NO ETAs. arm64 Linux will never be supported due to lack of demand, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
+Supported Platform: macOS, both Intel & Apple Silicon. 
+Linux will be supported and distributed as an .AppImage file but NO ETAs, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
 
 Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
 
@@ -123,7 +124,7 @@ As for all ramdisk scripts:
 sshrdXX                    (Create the ramdisk when device is in normal mode)
 sshrdXX <version>          (Create the ramdisk when device is in recovery/DFU mode - no version can be detected, must be specified)
 sshrdXX boot               (Boot existing ramdisk for target device)
-sshrdXX <version> boot     (Boot a ramdisk with version specified - if you created multiple ramdisks, please specify it)
+sshrdXX <version> boot     (Boot a ramdisk with version specified - if you created multiple ramdisks/device is in recovery/DFU mode, please specify it)
 ```
 
 sshrd32 Arguments:
@@ -151,7 +152,7 @@ sshrd64e Arguments:
 --im4m PATH                (Override IM4M ticket - default is in resources/IM4M_0x80X0)
 --kernel stock|patched     (Use stock/patched kernel)
 --kpf-set                  (Set KPF to auto or iOS 17 - 27)
---with-fw / --no-fw        (Specify a firmware component, kpf/kernelcache/...)    
+--with-fw / --no-fw        (Create ramdisk with USB firmware - idk how this works actually)    
 --use-ibss                 (Use iBSS as iBoot component - if the target firmware contains one) 
 --dry-run                  (Simulate successful log output)
 --sep / --no-sep           (Use/Not use rsepFirmware)

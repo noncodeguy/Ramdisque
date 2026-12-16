@@ -312,7 +312,7 @@ get_irec_field() {
     echo "$IREC_OUT" | grep "^${key}:" | cut -d: -f2- | tr -d '[:space:]'
 }
 
-check_kdfu() {
+checkkdfu() {
     local IREC_OUT 
     local srtg 
     local ecidcheck
@@ -408,6 +408,101 @@ find_patch() {
         return 0
     fi
     return 1
+}
+
+device_send_unpacked_ibss() {
+    case $proc in
+        [56] ) :;;
+        * ) return;;
+    esac
+    local tool_pwned
+    patch_ibss
+    if [[ $device_pwnd == *"wnder" ]]; then
+        log "Sending packed iBSS..."
+        "$BIN"/primepwn pwnediBSS.dfu
+        tool_pwned=$?
+    elif [[ $device_proc == 6 ]]; then
+        log "gaster reset"
+        "$BIN"/gaster reset
+        sleep 1
+        log "Sending iBSS..."
+        "$BIN"/irecovery -f pwnediBSS.dfu
+        tool_pwned=$?
+    else
+        log "Sending unpacked iBSS..."
+        "$BIN"/primepwn pwnediBSS
+        tool_pwned=$?
+    fi
+    rm -f pwnediBSS
+    if [[ $tool_pwned != 0 ]]; then
+        error "Failed to send iBSS. Your device has likely failed to enter PWNED DFU mode." \
+              "* You might need to exit DFU and (re-)enter PWNED DFU mode before retrying."
+    fi
+    sleep 1
+    log "Checking for device"
+    idi_output="$($irecovery -q 2>&1)"
+    device_pwnd="$(echo "$idi_output" | awk '/^PWND/ {print $2}')"
+    if [[ -z $device_pwnd && $idi_output != "ERROR"* ]]; then
+        log "Device should now be in pwned iBSS mode."
+    elif [[ $device_proc == 5 ]]; then
+        error "Device failed to enter pwned iBSS mode." \
+              "* If you are using Arduino for checkm8-a5, make sure you are using my (LukeZGD) or synackuk fork of checkm8-a5. Do not use a1exdandy checkm8-a5."
+    else
+        error "Device failed to enter pwned iBSS mode."
+    fi
+}
+
+checkrec() {
+    log "Waiting for Recovery mode (up to 300s)..."
+    n=300; tick=0
+    until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
+        sleep 1; n=$((n-1)); tick=$((tick+1))
+        (( tick % 30 == 0 )) && log "still waiting... ${tick}s, ${n}s remaining"
+        [[ $n -le 0 ]] && error "Timeout: didn't enter Recovery after iBEC (${tick}s)"
+    done
+    log "Recovery reached after ${tick}s"
+}
+
+device_pwnerror() {
+    local error_msg=$'* Exit DFU mode first by holding the TOP and HOME buttons for about 10 seconds.'
+    if [[ "$(uname -s)" == "Linux" ]]; then
+        if [[ $proc == 6 || $proc == 7 ]]; then
+            error_msg+=$'\n* Also, success rates for pwning this device are lower on Linux.'
+        fi
+        error_msg+=$'\n* Pwning using an Intel PC or another Mac or iOS device may be better options if needed.'
+        if [[ $device_proc == 6 ]]; then
+            error_msg+=$'\n\n* As much as possible, RESTART YOUR DEVICE IN NORMAL MODE AND USE THE JAILBREAK/KDFU METHOD INSTEAD.'
+            error_msg+=$'\n* You just need to have OpenSSH (and Dropbear if on iOS 10) installed from Cydia/Melder/Zebra.'
+            error_msg+=$'\n    - https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-32-bit-Device'
+        fi
+    fi
+    error "Failed to enter pwnDFU mode. Please run the script again." "$error_msg"
+}
+
+checkpwn() {
+    log "Verifying pwned DFU state (up to 10s)..."
+    pwn_ok=0
+    for verify_i in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 1
+        if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
+            pwn_ok=1
+            log "PWND confirmed after ${verify_i}s."
+            break
+        fi
+    done
+    log "Checking for device"
+    local idi_output="$($irecovery -q)"
+    irec_pwned=$(echo "$idi_output" | grep -c "PWND")
+    device_pwnd="$(echo "$idi_output" | awk '/^PWND/ {print $2}')"
+    if [[ $irec_pwned != 1 && $tool_pwned != 0 ]]; then
+        device_pwnerror
+    fi
+    if [[ -n $device_pwnd ]]; then
+        log "Found device in pwned DFU mode."
+        print "* Pwned: $device_pwnd"
+    else
+        device_pwnerror
+    fi
 }
 
 # ==================== 制作阶段 ====================
@@ -811,129 +906,48 @@ load_ramdisk() {
         [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu missing for iPad1,1 non-iOS-5, rebuild"
     fi
     if [[ "${proc:-}" == "1" ]]; then
-        [[ -s "WTF.patched" ]] || error "WTF.patched missing for S5L8900, rebuild" && exit
+        [[ -s "WTF.s5l8900xall.RELEASE.patch" ]] || error "WTF.s5l8900xall.RELEASE.patch missing for S5L8900, rebuild" && exit
     fi
     # ==================== pwn + 发送 iBSS/iBEC + 等待 Recovery ====================
     if [[ "$is_kdfu" == "1" && "$checkm8_a5" == "0" ]]; then
         # ---------- kDFU：已 pwn，跳过 DFU 等待和 pwn，直接发 iBEC ----------
-        check_kdfu
+        checkkdfu
         log "Continue to boot (kDFU)..."
-
-        log "Sending iBEC..."
-        "$BIN/irecovery" -f iBEC
-        sleep 3
-
-        log "Waiting for Recovery mode (up to 300s)..."
-        n=300; tick=0
-        until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
-            sleep 1; n=$((n-1)); tick=$((tick+1))
-            (( tick % 30 == 0 )) && log "still waiting... ${tick}s, ${n}s remaining"
-            [[ $n -le 0 ]] && error "Timeout: kDFU didn't enter Recovery (${tick}s)"
-        done
-        log "Recovery reached after ${tick}s"
     else
-        # ---------- 等 DFU ----------
-        log "Waiting for DFU mode device (60s timeout, Ctrl+C to abort)..."
-        n=60
-        until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: DFU"; do
-            sleep 1
-            [[ $((--n)) -le 0 ]] && error "Timeout waiting for DFU. Put device into DFU mode."
-        done
-
-        if [[ "$device" == "iPad1,1" && "$build" != 9* ]]; then
-            # ---------- A：iPad1,1 iOS 3.2/4.x，pwnediBSS.dfu 自带 pwn ----------
-            log "iPad1,1 non-iOS-5 (build=$build): sending pwnediBSS.dfu + iBEC"
-            [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu missing, rebuild with patch_ibss"
-            "$BIN/irecovery" -f pwnediBSS.dfu
-            sleep 1
-
-            log "Sending iBEC..."
-            "$BIN/irecovery" -f iBEC
-            sleep 1
-
-            log "Waiting for Recovery mode (up to 300s)..."
-            n=300; tick=0
-            until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
-                sleep 1; n=$((n-1)); tick=$((tick+1))
-                (( tick % 30 == 0 )) && log "still waiting... ${tick}s, ${n}s remaining"
-                [[ $n -le 0 ]] && error "Timeout: iPad1,1 didn't enter Recovery (${tick}s)"
-            done
-            log "Recovery reached after ${tick}s"
+        if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
+            log "Device already pwned, skipping pwn tool."
         else
-            # ---------- B/C：通用 pwn 流程 ----------
-            if [[ "$proc" == "4" ]] || [[ "$proc" == "6" ]]; then
-                # A4 / A6：需要 pwn
-                if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
-                    log "Device already pwned, skipping pwn tool."
-                elif [[ "$device" == "iPod2,1" ]]; then
-                    log "Pwning iPod2,1 via primepwn (steaks4uce)... may retry a few times"
-                    pwn_ok=0
-                    for attempt in 1 2 3; do
-                        log "primepwn attempt $attempt/3"
-                        "$BIN/primepwn" < /dev/null || true
-                        sleep 1
-                        if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
-                            pwn_ok=1
-                            break
-                        fi
-                    done
-                    [[ $pwn_ok -ne 1 ]] && error "primepwn failed after 3 attempts. Ensure device is in DFU mode."
-                    log "iPod2,1 pwned via primepwn."
+            # ---------- 等 DFU ----------
+            log "Waiting for DFU mode device 120s timeout, Ctrl+C to abort)..."
+            n=120
+            until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: DFU"; do
+                sleep 1
+                [[ $((--n)) -le 0 ]] && error "Timeout waiting for DFU. Put device into DFU mode."
+            done
+
+            # pwn stage, only handles device pwning/checking
+            if [[ $proc == 5 ]]; then
+                if [[ "$checkm8_a5" == "1" || "$is_kdfu" == "1" ]]; then
+                    error "A5(X) device is NOT in pwnDFU/kDFU mode."
+                    error "Put the device in PWNED DFU via checkm8-a5 (Arduino + USB Host Shield) first,"
+                    error "then re-run this script. Or use kDFU mode instead."
+                    exit 1
                 else
-                    log "Pwning device (32-bit limera1n)... This may take a second"
-                    set +e
-                    if [[ "$ARCH" == "arm64" ]]; then
-                        "$BIN/ipwnder" -p
-                    else
-                        "$BIN/ipwnder32" -p
-                    fi
-                    PWNDER_RC=$?
-                    set -e
-                    if [[ $PWNDER_RC -ne 0 ]]; then
-                        warn "Pwn tool exited with code $PWNDER_RC (likely exit-phase crash; verifying PWND state...)"
-                    fi
-
-                    log "Verifying pwned DFU state (up to 10s)..."
-                    pwn_ok=0
-                    for verify_i in 1 2 3 4 5 6 7 8 9 10; do
-                        sleep 1
-                        if "$BIN/irecovery" -q 2>/dev/null | grep -qi "PWND"; then
-                            pwn_ok=1
-                            log "PWND confirmed after ${verify_i}s."
-                            break
-                        fi
-                    done
-
-                    if [[ $pwn_ok -ne 1 ]]; then
-                        if [[ $PWNDER_RC -eq 0 ]] && \
-                           "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: DFU"; then
-                            warn "Pwn tool rc=0, device in DFU, but no PWND marker after 10s."
-                            warn "Proceeding anyway (likely USB re-enumeration race)."
-                        else
-                            log "=== Device state at failure ==="
-                            "$BIN/irecovery" -q 2>&1 || true
-                            error "Device not in pwned DFU after pwn attempt. Re-enter DFU and retry."
-                        fi
-                    fi
+                    error "A5(X) devices must use either kDFU or checkm8_a5 via Arduino"
+                    error "Please click [how to use this thing] and read question 0 in the troubleshooting section"
+                    error "Or enter pwnDFU mode via checkm8_a5."
+                    exit 1
                 fi
-                log "Sending iBSS..."
-                "$BIN/irecovery" -f iBSS
-                sleep 2
-            elif [[ "$proc" == "5" ]]; then
-                # A5/A5X：不支持 pwnDFU，只能 kDFU
-                warn "A5/A5X pwnDFU is not supported. Enter kDFU mode and use --kdfu instead."
-                exit 1
-            else
-                # proc=1（S5L8900）：先 Pwnage 2.0 进 pwned WTF，再发 iBSS
+            elif [[ $proc == 1 ]]; then
                 log "S5L8900: sending patched WTF (Pwnage 2.0)..."
-                [[ -s "WTF.patched" ]] || error "WTF.patched missing, rebuild"
-                "$BIN/irecovery" -f "WTF.patched" || error "irecovery -f WTF.patched failed"
+                [[ -s "WTF.s5l8900xall.RELEASE.patch" ]] || error "WTF.patched missing, rebuild"
+                "$BIN/irecovery" -f "WTF.s5l8900xall.RELEASE.patch" || error "irecovery -f WTF.patched failed"
 
                 log "Waiting for pwned WTF (SRTG, up to 30s)..."
                 local srtg="" n_wtf=30
                 while (( n_wtf > 0 )); do
                     srtg=$("$BIN/irecovery" -q 2>/dev/null | awk -F': ' '/^SRTG/ {print $2; exit}')
-                    if [[ -n "$srtg" && "$srtg" == iBoot-* ]]; then
+                    if [[ -n "$srtg" && "$srtg" == "iBoot-636.66.3x" ]]; then
                         break
                     fi
                     sleep 1
@@ -946,42 +960,103 @@ load_ramdisk() {
                     exit 1
                 fi
                 log "S5L8900 pwned (SRTG=$srtg)"
-
-                log "Sending iBSS..."
-                "$BIN/irecovery" -f iBSS
-                sleep 2
-            fi
-
-            # ---------- 发 iBEC / 等 Recovery ----------
-            if [[ "$build" == 7* || "$build" == 8* ]] && [[ "$device" != iPad* ]]; then
-                # 非 iPad iOS 3/4：跳过 iBEC
-                log "Non-iPad iOS 3/4: skipping iBEC, waiting for Recovery..."
-                n=90; tick=0
-                until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
-                    sleep 1; n=$((n-1)); tick=$((tick+1))
-                    (( tick % 10 == 0 )) && log "still waiting... ${tick}s"
-                    if [[ $n -le 0 ]]; then
-                        log "=== TIMEOUT: device did not enter Recovery after ${tick}s ==="
-                        log "=== Device state (irecovery -q) ==="
-                        "$BIN/irecovery" -q 2>&1 || echo "(irecovery returned non-zero — device may be unresponsive)"
-                        error "Non-iPad iOS 3/4 did not enter Recovery. See state dump above."
+            elif [[ $proc == 4 ]]; then
+                tool="primepwn"
+                if [[ "$(uname -s)" == "Darwin" && $device_type != "iPod2,1" ]]; then
+                    tool="ipwnder_lite"
+                fi
+                log "Placing device to pwnDFU mode using $tool"
+                print "* If pwning fails and gets stuck, you can press Ctrl+C to cancel, then re-enter DFU and retry."
+                if [[ $tool == "ipwnder_lite" ]]; then
+                    mkdir -p image3 "$DIR/resources/image3"
+                    cp "$DIR/resources/image3"/* image3/ 2>/dev/null
+                    "$BIN/ipwnder" -pv
+                    cp image3/* "$DIR/resources/image3/" 2>/dev/null
+                    log "gaster reset"
+                    "$BIN"/gaster reset
+                elif [[ $tool == "primepwn" ]]; then
+                    "$BIN"/primepwn
+                fi
+                checkpwn
+            elif [[ $proc == 6 ]]; then
+                tool="litera1n"
+                if [[ "$(uname -s)" == "Darwin" ]]; then
+                    tool="ipwnder32"
+                    if [[ $platform_arch == "arm64" ]]; then
+                        tool="ipwnder_lite"
                     fi
-                done
-                log "Recovery reached after ${tick}s"
-            else
-                log "Sending iBEC..."
-                "$BIN/irecovery" -f iBEC
-                sleep 3
-
-                log "Waiting for Recovery mode (up to 300s)..."
-                n=300; tick=0
-                until "$BIN/irecovery" -q 2>/dev/null | grep -q "MODE: Recovery"; do
-                    sleep 1; n=$((n-1)); tick=$((tick+1))
-                    (( tick % 30 == 0 )) && log "still waiting... ${tick}s, ${n}s remaining"
-                    [[ $n -le 0 ]] && error "Timeout: didn't enter Recovery after iBEC (${tick}s)"
-                done
-                log "Recovery reached after ${tick}s"
+                elif [[ $device_type == "iPhone5,"* ]]; then
+                    tool="a6meowing"
+                fi
+                log "Placing device to pwnDFU mode using $tool"
+                print "* If pwning fails and gets stuck, you can press Ctrl+C to cancel, then re-enter DFU and retry."
+                if [[ $tool == "ipwnder_lite" ]]; then
+                    mkdir -p image3 "$DIR/resources/image3"
+                    cp "$DIR/resources/image3"/* image3/ 2>/dev/null
+                    "$BIN/ipwnder" -pv
+                    cp image3/* "$DIR/resources/image3/" 2>/dev/null
+                    log "gaster reset"
+                    "$BIN"/gaster reset
+                elif [[ $tool == "a6meowing" ]]; then
+                    "$BIN"/a6meowing
+                elif [[ $tool == "litera1n" ]]; then
+                    "$BIN"/litera1n -p
+                elif [[ $tool == "ipwnder32" ]]; then
+                    "$BIN/ipwnder32" -p --noibss
+                fi
+                checkpwn
             fi
+        fi
+    
+        # pwned recovery - iboot branch, only handles ibss/ibec
+        if [[ $is_kdfu == 1 ]]; then
+            log "kDFU = pwned iBSS, skipped iBSS"
+            sleep 0.3
+            log "Sending iBEC..."
+            "$BIN"/irecovery -f iBEC
+            "$BIN"/irecovery -c go
+            checkrec
+        elif [[ $proc == 5 ]]; then
+            log "A5: sending unpacked iBSS..."
+            device_send_unpacked_ibss
+            sleep 2
+            log "Sending iBEC..."
+            "$BIN"/irecovery -f iBEC
+            sleep 1
+            "$BIN"/irecovery -c go
+            checkrec
+        elif [[ "$build" == 7* || "$build" == 8* ]] && [[ "$device" != iPad* ]]; then
+            log "Sending iBSS..."
+            "$BIN/irecovery" -f iBSS
+            sleep 2
+            log "Non-iPad iOS 3/4: skipping iBEC, waiting for Recovery..."
+            checkrec
+        elif [[ "$device" == "iPad1,1" && "$build" != 9* ]]; then
+            log "iPad1,1 non-iOS-5 (build=$build): sending pwnediBSS.dfu + iBEC"
+            [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu missing, rebuild with patch_ibss"
+            "$BIN/irecovery" -f pwnediBSS.dfu
+            sleep 2
+            log "Sending iBEC..."
+            "$BIN/irecovery" -f iBEC
+            sleep 1
+            "$BIN"/irecovery -c go
+            checkrec
+        elif [[ $proc = 6 ]]; then
+            device_send_unpacked_ibss
+            device_srtg="$(echo "$idi_output" | awk '/^SRTG/ {print $2}')"
+            if [[ $device_srtg != "iBoot"* ]]; then
+                log "Found device in pwned iBSS mode."
+            else
+                device_pwnerror
+            fi
+        else
+            log "Sending iBSS..."
+            "$BIN"/irecovery -f iBSS
+            sleep 3
+            log "Sending iBEC..."
+            "$BIN"/irecovery -f iBEC
+            sleep 2
+            checkrec
         fi
     fi
 
@@ -1011,7 +1086,7 @@ load_ramdisk() {
         log "bootx sent. Waiting 5s for kernel handoff..."
         sleep 5
         log "bootx complete. Check device screen."
-        log "- If black screen with verbose text → kernel is running"
+        log "- If black screen with verbose text/apple logo+empty bar → kernel is running"
         log "- If white screen → kernel stuck before verbose init"
         log "- If nothing changes → try 'nc -zv 192.168.0.1 22' after 30s"
     else

@@ -31,7 +31,7 @@ useproxy() {
             pl="https://github.com/noncodeguy/Ramdisque/releases/download/latest"
             break
         else
-            error "Specify your option with lowercase letter 'y' or 'n."
+            error "Specify your option with lowercase letter 'y' or 'n'."
         fi
     done
 }
@@ -60,7 +60,7 @@ updateDarwin() {
 }
 
 updateLinux() {
-    log "Welcome to Ramdisque update script! This script will download the updated application in /home/Desktop."
+    log "Welcome to Ramdisque update script! This script will download the updated application in /home/whoami/Desktop."
     sleep 2
     log "It's still recommended to download at GitHub website, Continue with an Enter."
     read -s
