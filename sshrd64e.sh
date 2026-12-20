@@ -75,8 +75,7 @@ options:
 EOF
 }
 
-WHATSYOURSYSTEM=$(uname)
-if [[ "$WHATSYOURSYSTEM" == 'Darwin' ]]; then
+if [[ "$(uname -s)" == 'Darwin' ]]; then
     set +e
     killall -9 diskimages-helper > /dev/null 2>&1
     set -e
@@ -130,10 +129,10 @@ nr_expand_inject_ramdisk() {
     local stock_dmg="$1"
     local ssh_tar="$2"
     local mount_pt="${3:-/tmp/NewRamdiskRD}"
-    local gtar_bin="${4:-$bin/gtar}"
+    local gtar_bin="${4:-$GTAR}"
 
     [[ -s "$stock_dmg" ]] || { error "ramdisk expand: missing $stock_dmg"; return 1; }
-    [[ -s "$ssh_tar" ]] || { eerror "ramdisk expand: missing $ssh_tar"; return 1; }
+    [[ -s "$ssh_tar" ]] || { error "ramdisk expand: missing $ssh_tar"; return 1; }
 
     # headroom 保留用户原有的大值：iOS 18 ramdisk + ssh64e.tar.gz 解压后 200MB+
     local stock_bytes headroom max_bytes target_bytes size_m
@@ -593,33 +592,71 @@ done
 
 MODE="" PRODUCT="" MODEL="" CPID="" CHIP="" PWND="" VERSION="" BUILD=""
 
-if "$NR_TOOLS/ideviceinfo" -k ProductType >/dev/null 2>&1; then
-    MODE="Normal"
-    PRODUCT=$("$NR_TOOLS/ideviceinfo" -k ProductType)
-    VERSION=$("$NR_TOOLS/ideviceinfo" -k ProductVersion)
-    BUILD=$("$NR_TOOLS/ideviceinfo" -k BuildVersion)
-    # ProductType → CPID / MODEL
+# ===== 设备信息检测：ideviceinfo x3 (间隔 2s) → irecovery x2 (间隔 2s) =====
+# ---- 阶段 1: ideviceinfo, 成功一次即可 ----
+for _try in 1 2 3; do
+    _prod=$("$NR_TOOLS/ideviceinfo" -k ProductType 2>/dev/null | tr -d '[:space:]' || true)
+    if [ -n "$_prod" ]; then
+        PRODUCT="$_prod"
+        VERSION=$("$NR_TOOLS/ideviceinfo" -k ProductVersion 2>/dev/null | tr -d '[:space:]' || true)
+        BUILD=$("$NR_TOOLS/ideviceinfo" -k BuildVersion 2>/dev/null | tr -d '[:space:]' || true)
+        MODE="Normal"
+        log "Detected via ideviceinfo (attempt $_try/3): $PRODUCT (iOS $VERSION, $BUILD)"
+        break
+    fi
+    if [ "$_try" -lt 3 ]; then
+        log "ideviceinfo attempt $_try/3 failed, retrying in 2s..."
+        sleep 2
+    fi
+done
+
+# ---- 阶段 2: irecovery (DFU / Recovery / WTF), 成功一次即可 ----
+if [ -z "$PRODUCT" ]; then
+    for _try in 1 2; do
+        _info=$("$IRECOVERY" -q 2>/dev/null || true)
+        if [ -n "$_info" ]; then
+            _mode=$(printf '%s\n' "$_info" | awk -F': ' '/^MODE:/ {print $2; exit}')
+            if [ -n "$_mode" ]; then
+                DEVICE_INFO="$_info"
+                MODE="$_mode"
+                PRODUCT=$(printf '%s\n' "$_info" | awk -F': ' '/^PRODUCT:/ {print $2; exit}')
+                MODEL=$(printf '%s\n' "$_info" | awk -F': ' '/^MODEL:/ {print $2; exit}')
+                CPID=$(printf '%s\n' "$_info" | awk -F': ' '/^CPID:/ {print $2; exit}')
+                CHIP=$(printf '%s\n' "$_info" | awk -F': ' '/^CHIP:/ {print $2; exit}')
+                PWND=$(printf '%s\n' "$_info" | awk -F': ' '/^PWND:/ {print $2; exit}')
+                log "Detected via irecovery (attempt $_try/2): $PRODUCT (MODE=$MODE)"
+                break
+            fi
+        fi
+        if [ "$_try" -lt 2 ]; then
+            log "irecovery attempt $_try/2 failed, retrying in 2s..."
+            sleep 2
+        fi
+    done
+fi
+
+# ---- 都检测不到 ----
+if [ -z "$PRODUCT" ]; then
+    error "Cannot detect device (ideviceinfo x3 + irecovery x2 all failed)"
+    error "Connect the device in Normal / Recovery / DFU mode, then retry."
+    exit 1
+fi
+
+# ---- Normal 模式：PRODUCT → CPID / MODEL / CHIP ----
+if [ "$MODE" = "Normal" ]; then
     case "$PRODUCT" in
-        iPhone11,2)         CPID="0x8020"; MODEL="d22ap";;
-        iPhone11,4|iPhone11,6) CPID="0x8020"; MODEL="d331ap" ;;
-        iPhone11,8)         CPID="0x8020"; MODEL="n841ap" ;;
-        iPhone12,1|iPhone12,8) CPID="0x8030"; MODEL="n104ap" ;;
-        iPhone12,3)         CPID="0x8030"; MODEL="d421ap" ;;
-        iPhone12,5)         CPID="0x8030"; MODEL="d431ap" ;;
+        iPhone11,2)             CPID="0x8020"; MODEL="d22ap";;
+        iPhone11,4|iPhone11,6)  CPID="0x8020"; MODEL="d331ap" ;;
+        iPhone11,8)             CPID="0x8020"; MODEL="n841ap" ;;
+        iPhone12,1|iPhone12,8)  CPID="0x8030"; MODEL="n104ap" ;;
+        iPhone12,3)             CPID="0x8030"; MODEL="d421ap" ;;
+        iPhone12,5)             CPID="0x8030"; MODEL="d431ap" ;;
         *) error "unsupported ProductType: $PRODUCT" >&2; exit 1 ;;
     esac
     CHIP="$(nr_chip_for_cpid "$CPID")"
 else
-    DEVICE_INFO="$("$IRECOVERY" -q)"
-    field() { awk -F': ' -v key="$1" '$1 == key { print $2; exit }' <<<"$DEVICE_INFO"; }
-    MODE="$(field MODE)"
-    PRODUCT="$(field PRODUCT)"
-    MODEL="$(field MODEL)"
-    CPID="$(field CPID)"
-    CHIP="$(field CHIP)"
-    PWND="$(field PWND)"
-        [[ "$MODE" == "DFU" ]] || { error "device must be in DFU or normal mode" >&2; exit 1; }
-    # 普通 DFU 允许 build（用户可能想先 build 再进 pwned DFU boot）
+    # irecovery 分支 (DFU / Recovery / WTF)
+    [[ "$MODE" == "DFU" ]] || { error "device must be in DFU or normal mode" >&2; exit 1; }
     if [[ "$PWND" != "usbliter8" ]]; then
         warn "Device is in plain DFU (not pwned); build will proceed, but boot needs pwned DFU"
     fi

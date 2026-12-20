@@ -20,7 +20,7 @@ This part is written by hand. For tree structures, see below.
 |__ sshrd64.sh (64bit ramdisk)
 |__ sshrd64e.sh (A12/A13 ramdisk)
 |__ sshcommand.sh (After-SSH command executor)
-|__ Ramdisque-Qt5.py (PyQt5-based GUI frontend)
+|__ Ramdisque-Qt6.py (PyQt6-based GUI frontend)
 |__ Ramdisque-Tkinter.py (Tkinter-based GUI frontend - deprecated)
 |__ compile.sh (Shell script to compile the python script)
 |__ update.sh (Update script)
@@ -104,7 +104,273 @@ psst, you cannot change its name, or move it to any place bc it's hardcoded :| a
 
 ### Code
 ```
+/Ramdisque
+├── MANUAL.md
+├── README.md
+├── Ramdisque-Qt6.py
+├── Ramdisque-Tkinter.py
+├── bin
+│   ├── KPlooshFinder
+│   ├── Kernel64Patcher
+│   ├── apfs-tool
+│   ├── gaster
+│   ├── gtar
+│   ├── hfsplus
+│   ├── iBoot32Patcher
+│   ├── iBoot64Patcher
+│   ├── iPwnder32
+│   ├── ibootim
+│   ├── ideviceenterrecovery
+│   ├── ideviceinfo
+│   ├── img3maker
+│   ├── img4
+│   ├── img4tool
+│   ├── iproxy
+│   ├── ipwnder
+│   ├── irecovery
+│   ├── jq
+│   ├── kairos
+│   ├── kerneldiff
+│   ├── lib
+│   │   ├── libideviceactivation-1.0.2.dylib
+│   │   ├── libimobiledevice-1.0.6.dylib
+│   │   ├── libimobiledevice-glue-1.0.0.dylib
+│   │   ├── libirecovery-1.0.5.dylib
+│   │   ├── libplist-2.0.12.dylib
+│   │   ├── libplist-2.0.4.dylib
+│   │   ├── libtatsu.0.dylib
+│   │   ├── libusb-1.0.0.dylib
+│   │   ├── libusbmuxd-2.0.6.dylib
+│   │   └── libusbmuxd-2.0.7.dylib
+│   ├── litera1n
+│   ├── primepwn
+│   ├── pzb
+│   ├── sshpass
+│   ├── trustcache
+│   ├── usbliter8_boot
+│   └── xpwntool
+├── devtools
+│   ├── DEVELOPER.md
+│   ├── compile.sh
+│   └── setup.sh
+├── icons
+│   ├── 1.png
+│   ├── 2.png
+│   ├── 3.png
+│   ├── 4.png
+│   ├── 5.png
+│   ├── 6.png
+│   └── icon-windowed.icns
+├── main.sh
+├── resources
+│   ├── 16.4
+│   │   ├── j127ap_16.4_iBEC.img4
+│   │   ├── j127ap_16.4_iBSS.img4
+│   │   ├── j128ap_16.4_iBEC.img4
+│   │   ├── j128ap_16.4_iBSS.img4
+│   │   ├── j71sap_16.4_iBEC.img4
+│   │   ├── j71sap_16.4_iBSS.img4
+│   │   ├── j71tap_16.4_iBEC.img4
+│   │   ├── j71tap_16.4_iBSS.img4
+│   │   ├── j72sap_16.4_iBEC.img4
+│   │   ├── j72sap_16.4_iBSS.img4
+│   │   ├── j72tap_16.4_iBEC.img4
+│   │   ├── j72tap_16.4_iBSS.img4
+│   │   ├── j98aap_16.4_iBEC.img4
+│   │   ├── j98aap_16.4_iBSS.img4
+│   │   ├── j99aap_16.4_iBEC.img4
+│   │   └── j99aap_16.4_iBSS.img4
+│   ├── com.apple.MobileAsset.plist
+│   ├── com.apple.purplebuddy.plist
+│   ├── firmwares.json
+│   ├── hacktivate
+│   │   ├── RaptorActivation.pem
+│   │   ├── gestaltpatcher
+│   │   └── gestaltpatcher2
+│   ├── im4m
+│   │   ├── IM4M_0x7000
+│   │   ├── IM4M_0x8000
+│   │   ├── IM4M_0x8010
+│   │   ├── IM4M_0x8015
+│   │   ├── IM4M_0x8020
+│   │   ├── IM4M_0x8030
+│   │   └── IM4M_0x8960
+│   ├── ivkey
+│   ├── patch_32
+│   │   ├── Down_iPhone1,1_3.1.2_7D11.bundle
+│   │   │   ├── LLB.m68ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.m68ap.RELEASE.patch
+│   │   │   ├── iBoot.m68ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── lockdownd.patch
+│   │   ├── Down_iPhone1,1_3.1.3_7E18.bundle
+│   │   │   ├── LLB.m68ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.m68ap.RELEASE.patch
+│   │   │   ├── iBoot.m68ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── lockdownd.patch
+│   │   ├── Down_iPhone1,1_3.1_7C144.bundle
+│   │   │   ├── LLB.m68ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.m68ap.RELEASE.patch
+│   │   │   ├── iBoot.m68ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── lockdownd.patch
+│   │   ├── Down_iPhone1,2_3.1.2_7D11.bundle
+│   │   │   ├── LLB.n82ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n82ap.RELEASE.patch
+│   │   │   ├── iBoot.n82ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── lockdownd.patch
+│   │   ├── Down_iPhone1,2_3.1.3_7E18.bundle
+│   │   │   ├── LLB.n82ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n82ap.RELEASE.patch
+│   │   │   ├── iBoot.n82ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── lockdownd.patch
+│   │   ├── Down_iPhone1,2_3.1_7C144.bundle
+│   │   │   ├── LLB.n82ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n82ap.RELEASE.patch
+│   │   │   ├── iBoot.n82ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── lockdownd.patch
+│   │   ├── Down_iPhone1,2_4.1_8B117.bundle
+│   │   │   ├── 018-7079-079.patch
+│   │   │   ├── LLB.n82ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBEC.n82ap.RELEASE.patch
+│   │   │   ├── iBSS.n82ap.RELEASE.patch
+│   │   │   ├── iBoot.n82ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   ├── lockdownd.patch
+│   │   │   └── restoredexternal.patch
+│   │   ├── Down_iPhone1,2_4.2.1_8C148.bundle
+│   │   │   ├── 038-0029-002.patch
+│   │   │   ├── LLB.n82ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBEC.n82ap.RELEASE.patch
+│   │   │   ├── iBSS.n82ap.RELEASE.patch
+│   │   │   ├── iBoot.n82ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── lockdownd.patch
+│   │   ├── Down_iPod1,1_3.1.1_7C145.bundle
+│   │   │   ├── LLB.n45ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n45ap.RELEASE.patch
+│   │   │   ├── iBoot.n45ap.RELEASE.patch
+│   │   │   └── kernelcache.release.patch
+│   │   ├── Down_iPod1,1_3.1.2_7D11.bundle
+│   │   │   ├── LLB.n45ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n45ap.RELEASE.patch
+│   │   │   ├── iBoot.n45ap.RELEASE.patch
+│   │   │   └── kernelcache.release.patch
+│   │   ├── Down_iPod1,1_3.1.3_7E18.bundle
+│   │   │   ├── LLB.n45ap.RELEASE.patch
+│   │   │   ├── WTF.s5l8900xall.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n45ap.RELEASE.patch
+│   │   │   ├── iBoot.n45ap.RELEASE.patch
+│   │   │   └── kernelcache.release.patch
+│   │   ├── Down_iPod2,1_3.1.1_7C145.bundle
+│   │   │   ├── LLB.n72ap.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n72ap.RELEASE.patch
+│   │   │   ├── iBoot.n72ap.RELEASE.patch
+│   │   │   └── kernelcache.release.patch
+│   │   ├── Down_iPod2,1_3.1.2_7D11.bundle
+│   │   │   ├── LLB.n72ap.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n72ap.RELEASE.patch
+│   │   │   ├── iBoot.n72ap.RELEASE.patch
+│   │   │   └── kernelcache.release.patch
+│   │   ├── Down_iPod2,1_3.1.3_7E18.bundle
+│   │   │   ├── LLB.n72ap.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n72ap.RELEASE.patch
+│   │   │   ├── iBoot.n72ap.RELEASE.patch
+│   │   │   └── kernelcache.release.patch
+│   │   ├── Down_iPod2,1_4.0.2_8A400.bundle
+│   │   │   ├── LLB.n72ap.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n72ap.RELEASE.patch
+│   │   │   ├── iBoot.n72ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── restoredexternal.patch
+│   │   ├── Down_iPod2,1_4.0_8A293.bundle
+│   │   │   ├── LLB.n72ap.RELEASE.patch
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n72ap.RELEASE.patch
+│   │   │   ├── iBoot.n72ap.RELEASE.patch
+│   │   │   ├── kernelcache.release.patch
+│   │   │   └── restoredexternal.patch
+│   │   ├── Down_iPod2,1_4.1_8B117.bundle
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n72ap.RELEASE.patch
+│   │   │   └── restoredexternal.patch
+│   │   ├── Down_iPod2,1_4.2.1_8C148.bundle
+│   │   │   ├── asr.patch
+│   │   │   ├── iBSS.n72ap.RELEASE.patch
+│   │   │   └── kernelcache.release.patch
+│   │   └── WTF.s5l8900xall.RELEASE.patch
+│   ├── patch_64e
+│   │   ├── apply_kernel_patches.py
+│   │   ├── check_iboot_version.py
+│   │   ├── finalize_iboot.py
+│   │   ├── get_fwkey.py
+│   │   ├── iboot_patchfinder.py
+│   │   ├── ios26_kernel_byte_patches.py
+│   │   ├── kernel_patchfinder.py
+│   │   ├── parse_manifest.py
+│   │   ├── preflight.py
+│   │   ├── sptm_patchfinder.py
+│   │   ├── txm_patchfinder.py
+│   │   └── wrap_kernel.py
+│   ├── shsh
+│   │   ├── 0x7000.shsh
+│   │   ├── 0x7001.shsh
+│   │   ├── 0x8000.shsh
+│   │   ├── 0x8001.shsh
+│   │   ├── 0x8003.shsh
+│   │   ├── 0x8010.shsh
+│   │   ├── 0x8011.shsh
+│   │   ├── 0x8012.shsh
+│   │   ├── 0x8015.shsh
+│   │   ├── 0x8960.shsh
+│   │   └── deprecated.txt
+│   ├── sshtarlist.txt
+│   └── sshtars
+│       ├── TrollStore.tar
+│       ├── iram.tar.gz
+│       ├── jelbrek.tar.xz
+│       ├── sbplist.tar
+│       ├── sbplist_old.tar
+│       ├── ssh32.tar.gz
+│       ├── ssh64.tar.gz
+│       ├── ssh64e.tar.gz
+│       └── ssh_old.tar.gz
+├── sshcommand.sh
+├── sshrd32.sh
+├── sshrd64.sh
+├── sshrd64e.sh
+└── update.sh
 
+31 directories, 234 files
 ```
 
 ## Compiling

@@ -36,7 +36,7 @@ Python 3 is needed for all platforms, download and install Python on macOS for C
 
 ## For Users & Devs...
 
-For users, more close-up troubleshooting are in MANUAL.md. and for devs, more close-up infos are in devtoolss/DEVELOPER.md, No explicit information will be written here.
+For users, more close-up troubleshooting steps are in MANUAL.md. and for devs, more close-up infos are in devtools/DEVELOPER.md, No explicit information will be written here.
 
 p.s. MANUAL.md is also included in the app by clicking [how to use this], so you don’t need to download one from the repo.
 

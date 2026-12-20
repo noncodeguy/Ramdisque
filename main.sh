@@ -122,51 +122,53 @@ gotorec() {
 # ===== 获取设备 CPID（正常模式 / DFU / Recovery / WTF 都能拿到）=====
 get_cpid() {
     local cpid=""
-    # 1. irecovery 优先：DFU / Recovery / WTF 下都能读
-    cpid=$("$BIN"/irecovery -q 2>/dev/null \
-        | grep '^CPID:' | cut -d: -f2- | tr -d '[:space:]')
-    # 2. 回退 ideviceinfo：正常模式 (HardwarePlatform)
+    # 1. ideviceinfo 优先：正常模式 (HardwarePlatform)
+    #    正常模式下 ideviceinfo 走 usbmuxd，毫秒级返回；irecovery 在有设备时也要等 USB 枚举，慢得多
+    local platform
+    platform=$("$BIN"/ideviceinfo -k HardwarePlatform 2>/dev/null \
+        | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]' || true)
+    case "$platform" in
+        s5l8900*) cpid="0x8900" ;;
+        s5l8720*) cpid="0x8720" ;;
+        s5l8920*) cpid="0x8920" ;;
+        s5l8922*) cpid="0x8922" ;;
+        s5l8930*) cpid="0x8930" ;;
+        s5l8940*) cpid="0x8940" ;;
+        s5l8942*) cpid="0x8942" ;;
+        s5l8945*) cpid="0x8945" ;;
+        s5l8947*) cpid="0x8947" ;;
+        s5l8950*) cpid="0x8950" ;;
+        s5l8955*) cpid="0x8955" ;;
+        s5l8960*) cpid="0x8960" ;;
+        t7000*)   cpid="0x7000" ;;
+        t7001*)   cpid="0x7001" ;;
+        s8000*)   cpid="0x8000" ;;
+        s8001*)   cpid="0x8001" ;;
+        s8003*)   cpid="0x8003" ;;
+        t8010*)   cpid="0x8010" ;;
+        t8011*)   cpid="0x8011" ;;
+        t8012*)   cpid="0x8012" ;;
+        t8015*)   cpid="0x8015" ;;
+        t8020*)   cpid="0x8020" ;;
+        t8027*)   cpid="0x8027" ;;
+        t8030*)   cpid="0x8030" ;;
+        t8101*)   cpid="0x8101" ;;
+        t8110*)   cpid="0x8110" ;;
+        t8111*)   cpid="0x8111" ;;
+        t8120*)   cpid="0x8120" ;;
+        t8130*)   cpid="0x8130" ;;
+    esac
+
+    # 2. 回退 irecovery：DFU / Recovery / WTF 下都能读
     if [[ -z "$cpid" ]]; then
-        local platform
-        platform=$("$BIN"/ideviceinfo -k HardwarePlatform 2>/dev/null \
-            | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
-        case "$platform" in
-            s5l8900*) cpid="0x8900" ;;
-            s5l8720*) cpid="0x8720" ;;
-            s5l8920*) cpid="0x8920" ;;
-            s5l8922*) cpid="0x8922" ;;
-            s5l8930*) cpid="0x8930" ;;
-            s5l8940*) cpid="0x8940" ;;
-            s5l8942*) cpid="0x8942" ;;
-            s5l8945*) cpid="0x8945" ;;
-            s5l8947*) cpid="0x8947" ;;
-            s5l8950*) cpid="0x8950" ;;
-            s5l8955*) cpid="0x8955" ;;
-            s5l8960*) cpid="0x8960" ;;
-            t7000*)   cpid="0x7000" ;;
-            t7001*)   cpid="0x7001" ;;
-            s8000*)   cpid="0x8000" ;;
-            s8001*)   cpid="0x8001" ;;
-            s8003*)   cpid="0x8003" ;;
-            t8010*)   cpid="0x8010" ;;
-            t8011*)   cpid="0x8011" ;;
-            t8012*)   cpid="0x8012" ;;
-            t8015*)   cpid="0x8015" ;;
-            t8020*)   cpid="0x8020" ;;
-            t8027*)   cpid="0x8027" ;;
-            t8030*)   cpid="0x8030" ;;
-            t8101*)   cpid="0x8101" ;;
-            t8110*)   cpid="0x8110" ;;
-            t8111*)   cpid="0x8111" ;;
-            t8120*)   cpid="0x8120" ;;
-            t8130*)   cpid="0x8130" ;;
-        esac
+        cpid=$("$BIN"/irecovery -q 2>/dev/null \
+            | grep '^CPID:' | cut -d: -f2- | tr -d '[:space:]' || true)
     fi
-    
+
     # 3. 依然为空，说明是极老的设备（如 iPod2,1），用 ProductType 强行映射
     if [[ -z "$cpid" ]]; then
         local prod
-        prod=$("$BIN"/ideviceinfo -k ProductType 2>/dev/null | tr -d '[:space:]')
+        prod=$("$BIN"/ideviceinfo -k ProductType 2>/dev/null | tr -d '[:space:]' || true)
         case "$prod" in
             iPhone1,1|iPhone1,2|iPod1,1) cpid="0x8900" ;;
             iPod2,1) cpid="0x8720" ;;

@@ -15,16 +15,7 @@ log()    { echo "${color_G}[*] ${*:-}${color_N}"; }
 warn()   { echo "${color_Y}[WARNING] ${*:-}${color_N}"; }
 error()  { echo "${color_R}[ERROR] ${*:-}${color_N}"; }
 input()  { echo "${color_B}${1}${color_N}"; }
-mvvenv() {
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    mv venv venv-macos
-  elif [[ "$(uname -s)" == "Linux" ]]; then
-    mv venv venv-linux
-  else
-    error "error"
-  fi
-}
-clean()  { error "Compile failed. Read the log if there's any errors." && rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt5.app Ramdisque-Tkinter.app && mvvenv; }
+clean()  { error "Compile failed. Read the log if there's any errors." && rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt6.app Ramdisque-Tkinter.app; }
 
 trap clean EXIT
 clear
@@ -33,8 +24,8 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   # pre-compile stage, get dependencies
   chmod +x .
   log "Cleaning up caches.."
-  rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt5.app Ramdisque-Tkinter.app
-  log "This script will compile windowed application of Ramdisque written in PyQt5 & Tkinter."
+  rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt6.app Ramdisque-Tkinter.app
+  log "This script will compile windowed application of Ramdisque written in PyQt6 & Tkinter."
   input "Press Enter to continue."
   read -s 
   log "Checking for python3..."
@@ -47,14 +38,13 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     :
   else
     log "Activating venv for macOS..."
-    mv venv-macos venv
     source venv/bin/activate
   fi
 
   warn
   input "Compile it just for your own host arch or dual archs? Press Enter for dual archs, type anything and press enter for host arch."
   read archans
-  log "Compiling PyQt5 version..."
+  log "Compiling PyQt6 version..."
 
   mkdir -p ~/Desktop/Ramdisque/Contents
   cp ./sshrd32.sh ~/Desktop/Ramdisque/Contents/sshrd32.sh
@@ -70,19 +60,19 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     --add-data "Contents:Contents" \
     --add-binary "Contents/sshrd64.sh:Contents" \
     --add-binary "Contents/main.sh:Contents" \
-    ./Ramdisque-Qt5.py && log "Compile success! Moving essential assets and scripts..."
+    ./Ramdisque-Qt6.py && log "Compile success! Moving essential assets and scripts..."
   else
     python3 -m PyInstaller --noconfirm --windowed --name "Ramdisque" \
     --target-arch "$(uname -m)" \
     --add-data "Contents:Contents" \
     --add-binary "Contents/sshrd64.sh:Contents" \
     --add-binary "Contents/main.sh:Contents" \
-    ./Ramdisque-Qt5.py && log "Compile success! Moving essential assets and scripts..." 
+    ./Ramdisque-Qt6.py && log "Compile success! Moving essential assets and scripts..." 
   fi
 
   # move files to target directories
   mkdir -p "./dist/$RDSQUE"
-  mkdir -p "./dist/Ramdisque,app/Contents/Resources/icons"
+  mkdir -p "./dist/Ramdisque.app/Contents/Resources/icons"
   cp -R bin "./dist/$RDSQUE/bin"
   cp -R resources "./dist/$RDSQUE/resources"
   cp sshrd32.sh "./dist/$RDSQUE/sshrd32.sh"
@@ -106,7 +96,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   log "Success! About to compile the Tkinter version."
   warn "Tkinter version is a deprecated project, since the file names/directories changed over several commits,"
   warn "The file structure that Tkinter recongizes is different from present."
-  warn "The file aligning issue is a great problem. However, if you liked Tkinter's UI far more than PyQt5's, Maybe take some time to debug isn't a bad thing."
+  warn "The file aligning issue is a great problem. However, if you liked Tkinter's UI far more than PyQt6's, Maybe take some time to debug isn't a bad thing."
   input "Press Enter to stop compiling Tkinter version. type anything and press Enter to continue."
   read ans1
   if [[ -z "$ans1" ]]; then
@@ -151,14 +141,14 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   rm -rf ~/Desktop/Ramdisque/Contents
   log "Since the directories are hardcoded, you'll have to move those applications to /Applications to make it work. Press Enter to move."
   read -s
-  mv ./Ramdisque-PyQt5.app /Applications/Ramdisque.app
+  mv ./Ramdisque-PyQt6.app /Applications/Ramdisque.app
   mv ./Ramdisque-Tkinter.app /Applications/Ramdisque-Tkinter.app
   log "Compile success! You may now test your application."
 elif [[ "$(uname -s)" == "Linux" ]]; then
   chmod +x .
   log "Cleaning up caches.."
-  rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt5.app Ramdisque-Tkinter.app
-  log "This script will compile windowed application of Ramdisque written in PyQt5 & Tkinter. Press Enter to continue."
+  rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt6.app Ramdisque-Tkinter.app
+  log "This script will compile windowed application of Ramdisque written in PyQt6 & Tkinter. Press Enter to continue."
   read -s 
 
   log "Checking for python3..."

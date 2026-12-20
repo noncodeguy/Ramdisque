@@ -74,7 +74,7 @@ setVenv() {
 }
 
 clear
-log "This script will guide you through the process of installing several required deps for compiling PyQt5 / Tkinter version of Ramdisque."
+log "This script will guide you through the process of installing several required deps for compiling PyQt6 / Tkinter version of Ramdisque."
 input "Continue with an Enter, Ctrl + C to exit"
 read -s
 
@@ -169,7 +169,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
         setVenv
     fi
 
-    if [[ -z "$(python3 -m pip list | grep PyQt5)" ||  -z "$(python3 -m pip list | grep PyInstaller)" || -z "$(python3 -m pip list | grep pyte)" || -z "$(python3 -m pip list | grep pexpect)" || -z "$(python3 -m pip list | grep ptyprocess)" || -z "$(python3 -m pip list | grep tkmacosx)" ]]; then
+    if [[ -z "$(python3 -m pip list | grep PyQt6)" ||  -z "$(python3 -m pip list | grep PyInstaller)" || -z "$(python3 -m pip list | grep pyte)" || -z "$(python3 -m pip list | grep pexpect)" || -z "$(python3 -m pip list | grep ptyprocess)" || -z "$(python3 -m pip list | grep tkmacosx)" ]]; then
         while true; do
             clear
             input "Select dependencies you want to install:"
@@ -180,7 +180,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
             read anspip
             if [[ "$anspip" == 1 ]]; then
                 log "Starting install..."
-                python3 -m pip install PyQt6 && log "PyQt5 installed successfully!" && sleep 2
+                python3 -m pip install PyQt6 && log "PyQt6 installed successfully!" && sleep 2
                 python3 -m pip install PyInstaller && log "PyInstaller installed successfully!" && sleep 2
                 break
             elif [[ "$anspip" == 2 ]]; then
@@ -193,7 +193,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
                 break
             elif [[ "$anspip" == 3 ]]; then
                 log "Starting install..."
-                python3 -m pip install PyQt5 && log "PyQt5 installed successfully!" && sleep 2
+                python3 -m pip install PyQt6 && log "PyQt6 installed successfully!" && sleep 2
                 python3 -m pip install PyInstaller && log "PyInstaller installed successfully!" && sleep 2
                 python3 -m pip install pyte && log "pyte installed successfully!" && sleep 2
                 python3 -m pip install pexpect && log "pexpect installed successfully!" && sleep 2
@@ -230,7 +230,7 @@ elif [[ "$(uname -s)" == "Linux" ]]; then
 
     ####### the following pieces should be written on linux. then commit
 
-    if [[ -z "$(python3 -m pip list | grep PyQt5)" ||  -z "$(python3 -m pip list | grep PyInstaller)" || -z "$(python3 -m pip list | grep pyte)" || -z "$(python3 -m pip list | grep pexpect)" || -z "$(python3 -m pip list | grep ptyprocess)" || -z "$(python3 -m pip list | grep tkmacosx)" ]]; then
+    if [[ -z "$(python3 -m pip list | grep PyQt6)" ||  -z "$(python3 -m pip list | grep PyInstaller)" || -z "$(python3 -m pip list | grep pyte)" || -z "$(python3 -m pip list | grep pexpect)" || -z "$(python3 -m pip list | grep ptyprocess)" || -z "$(python3 -m pip list | grep tkmacosx)" ]]; then
         input "Do you want to install the required packages via package manager or via pip?"
         echo " 1) pip"
         echo " 2) package manager"
