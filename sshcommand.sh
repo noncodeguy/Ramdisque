@@ -2278,7 +2278,319 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
-elif [ "$1" = 'cert-bypass' ]; then
+elif [ "$1" = 'dump-sim' ]; then
+    echo_warn "SIM dump works on iOS 12-14, on iOS 15+/iOS 11- it could possible success but not 100%"
+    sleep 3
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
+    sleep 1
+
+    if ! "${SSH_CMD[@]}" "true" > /dev/null 2>&1; then
+        echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    sim_vers=$("${SSH_CMD[@]}" "sw_vers -productVersion" | tr -d '\r')
+    sim_vers_maj=${sim_vers%%.*}
+    echo_text "iOS version: $sim_vers"
+    if [ "$sim_vers_maj" -lt 12 ] || [ "$sim_vers_maj" -gt 14 ]; then
+        echo_error "SIM dump is only tested on iOS 12-14. Detected: $sim_vers"
+        echo_error "You can still try, but results may be incomplete or device-incompatible."
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    if ! "${SSH_CMD[@]}" "test -d /mnt2/containers/Data/System"; then
+        echo_text "Mounting data partition..."
+        "${SSH_CMD[@]}" "/usr/bin/mount_filesystems 2>/dev/null || mount.sh pv 2>/dev/null || true"
+    fi
+    if ! "${SSH_CMD[@]}" "test -d /mnt2/containers/Data/System"; then
+        echo_error "Failed to mount /mnt2 (data partition)"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    device_tag=""
+    device_tag=$("$bin"/ideviceinfo -k SerialNumber 2>/dev/null | tr -d '[:space:]' || true)
+    if [ -z "$device_tag" ]; then
+        device_tag=$("${SSH_CMD[@]}" 'for f in /iPhone* /iPod* /iPad*; do [ -f "$f" ] && echo "${f#/}" && break; done' | tr -d '\r,/')
+    fi
+    [ -z "$device_tag" ] && device_tag="unknown"
+    echo_text "Device tag: $device_tag"
+
+    sim_dir="userdata/sim/${device_tag}"
+    mkdir -p "$sim_dir"
+    echo_text "Output directory: $sim_dir/"
+
+    # ----- 1. lockdown data_ark.plist -----
+    echo_text "Dumping lockdown data_ark.plist..."
+    dump_lockdown_path=""
+    if "${SSH_CMD[@]}" "test -f /mnt2/root/Library/Lockdown/data_ark.plist"; then
+        dump_lockdown_path="/mnt2/root/Library/Lockdown/data_ark.plist"
+    elif "${SSH_CMD[@]}" "test -f /mnt2/private/var/root/Library/Lockdown/data_ark.plist"; then
+        dump_lockdown_path="/mnt2/private/var/root/Library/Lockdown/data_ark.plist"
+    fi
+    if [ -n "$dump_lockdown_path" ]; then
+        "${SCP_CMD[@]}" "root@127.0.0.1:${dump_lockdown_path}" "$sim_dir/lockdown_data_ark.plist" \
+            || echo_warn "SCP failed: lockdown_data_ark.plist"
+    else
+        echo_error "lockdown data_ark.plist not found at either candidate path"
+    fi
+
+    # ----- 2. internal data_ark.plist -----
+    echo_text "Dumping internal data_ark.plist..."
+    dump_internal_path=$("${SSH_CMD[@]}" "ls /mnt2/containers/Data/System/*/Library/internal/data_ark.plist 2>/dev/null | head -1" | tr -d '\r')
+    if [ -n "$dump_internal_path" ]; then
+        echo_text "  found: $dump_internal_path"
+        "${SCP_CMD[@]}" "root@127.0.0.1:${dump_internal_path}" "$sim_dir/internal_data_ark.plist" \
+            || echo_warn "SCP failed: internal_data_ark.plist"
+    else
+        echo_error "internal data_ark.plist not found"
+        echo_error "tried: /mnt2/containers/Data/System/*/Library/internal/data_ark.plist"
+    fi
+
+    # ----- 3. activation_record.plist -----
+    echo_text "Dumping activation_record.plist..."
+    dump_actrec_path=$("${SSH_CMD[@]}" "ls /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist 2>/dev/null | head -1" | tr -d '\r')
+    if [ -n "$dump_actrec_path" ]; then
+        echo_text "  found: $dump_actrec_path"
+        "${SCP_CMD[@]}" "root@127.0.0.1:${dump_actrec_path}" "$sim_dir/activation_record.plist" \
+            || echo_warn "SCP failed: activation_record.plist"
+    else
+        echo_error "activation_record.plist not found"
+        echo_error "tried: /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist"
+    fi
+
+    # ----- 结果汇总 -----
+    dump_ok=0
+    for f in lockdown_data_ark.plist internal_data_ark.plist activation_record.plist; do
+        if [ -s "$sim_dir/$f" ]; then
+            echo_text "  ✓ $f ($(du -h "$sim_dir/$f" | cut -f1))"
+            dump_ok=$((dump_ok + 1))
+        else
+            echo_error "  ✗ $f (missing or empty)"
+        fi
+    done
+
+    if [ "$dump_ok" -eq 3 ]; then
+        echo_text "SIM dump complete: $sim_dir/"
+    else
+        echo_warn "SIM dump incomplete ($dump_ok/3 files dumped)"
+    fi
+
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
+elif [ "$1" = 'restore-sim' ]; then
+    echo_warn "SIM restore works on iOS 12-14, on iOS 15+/iOS 11- it could possible success but not 100%"
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
+    sleep 1
+
+    if ! "${SSH_CMD[@]}" "true" > /dev/null 2>&1; then
+        echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    sim_vers=$("${SSH_CMD[@]}" "sw_vers -productVersion" | tr -d '\r')
+    sim_vers_maj=${sim_vers%%.*}
+    echo_text "iOS version: $sim_vers"
+    if [ "$sim_vers_maj" -lt 12 ] || [ "$sim_vers_maj" -gt 14 ]; then
+        echo_error "SIM restore is only tested on iOS 12-14. Detected: $sim_vers"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    device_tag=""
+    device_tag=$("$bin"/ideviceinfo -k SerialNumber 2>/dev/null | tr -d '[:space:]' || true)
+    if [ -z "$device_tag" ]; then
+        device_tag=$("${SSH_CMD[@]}" 'for f in /iPhone* /iPod* /iPad*; do [ -f "$f" ] && echo "${f#/}" && break; done' | tr -d '\r,/')
+    fi
+    [ -z "$device_tag" ] && device_tag="unknown"
+    echo_text "Device tag: $device_tag"
+
+    sim_dir="userdata/sim/${device_tag}"
+    if [ ! -d "$sim_dir" ]; then
+        echo_error "No SIM dump found at $sim_dir/"
+        echo_error "Run 'dump-sim' first."
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    # ----- 前置检查 -----
+    restore_ok=0
+    for f in lockdown_data_ark.plist internal_data_ark.plist activation_record.plist; do
+        if [ -s "$sim_dir/$f" ]; then
+            restore_ok=$((restore_ok + 1))
+        else
+            echo_error "Missing: $sim_dir/$f"
+        fi
+    done
+    if [ "$restore_ok" -lt 1 ]; then
+        echo_error "No valid SIM files found in $sim_dir/"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    echo_text "Found $restore_ok file(s) to restore in $sim_dir/"
+
+    if ! "${SSH_CMD[@]}" "test -d /mnt2/containers/Data/System"; then
+        echo_text "Mounting data partition..."
+        "${SSH_CMD[@]}" "/usr/bin/mount_filesystems 2>/dev/null || mount.sh pv 2>/dev/null || true"
+    fi
+    if ! "${SSH_CMD[@]}" "test -d /mnt2/containers/Data/System"; then
+        echo_error "Failed to mount /mnt2 (data partition)"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    echo_warn "This will overwrite the device's current SIM/activation data."
+    echo_warn "Waiting 10s to proceed (Ctrl+C to abort)..."
+    sleep 10
+
+    # ----- 1. lockdown data_ark.plist -----
+    echo_text "Restoring lockdown data_ark.plist..."
+    if [ -s "$sim_dir/lockdown_data_ark.plist" ]; then
+        restore_lockdown_path=""
+        if "${SSH_CMD[@]}" "test -f /mnt2/root/Library/Lockdown/data_ark.plist"; then
+            restore_lockdown_path="/mnt2/root/Library/Lockdown/data_ark.plist"
+        elif "${SSH_CMD[@]}" "test -f /mnt2/private/var/root/Library/Lockdown/data_ark.plist"; then
+            restore_lockdown_path="/mnt2/private/var/root/Library/Lockdown/data_ark.plist"
+        fi
+        if [ -n "$restore_lockdown_path" ]; then
+            # 先备份原文件
+            "${SSH_CMD[@]}" "cp -p '${restore_lockdown_path}' '${restore_lockdown_path}.bak' 2>/dev/null || true"
+            # 先上传到 /mnt2/tmp 再 mv（SCP 直接覆盖可能失败）
+            "${SCP_CMD[@]}" "$sim_dir/lockdown_data_ark.plist" root@127.0.0.1:/mnt2/tmp/ \
+                || echo_warn "SCP failed: lockdown_data_ark.plist"
+            "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/lockdown_data_ark.plist '${restore_lockdown_path}'" \
+                || echo_warn "mv failed: lockdown_data_ark.plist"
+        else
+            echo_error "lockdown data_ark.plist not found at either candidate path"
+        fi
+    else
+        echo_warn "Skipping lockdown_data_ark.plist (not present in dump)"
+    fi
+
+    # ----- 2. internal data_ark.plist -----
+    echo_text "Restoring internal data_ark.plist..."
+    if [ -s "$sim_dir/internal_data_ark.plist" ]; then
+        restore_internal_path=$("${SSH_CMD[@]}" "ls /mnt2/containers/Data/System/*/Library/internal/data_ark.plist 2>/dev/null | head -1" | tr -d '\r')
+        if [ -z "$restore_internal_path" ]; then
+            # 路径不存在，尝试从 backup-activation 里找到的容器目录推断
+            container_dir=$("${SSH_CMD[@]}" "ls -d /mnt2/containers/Data/System/*/Library/ 2>/dev/null | head -1" | tr -d '\r')
+            if [ -n "$container_dir" ]; then
+                restore_internal_path="${container_dir}internal/data_ark.plist"
+            fi
+        fi
+        if [ -n "$restore_internal_path" ]; then
+            echo_text "  target: $restore_internal_path"
+            "${SSH_CMD[@]}" "mkdir -p \"$(dirname "$restore_internal_path")\""
+            "${SCP_CMD[@]}" "$sim_dir/internal_data_ark.plist" root@127.0.0.1:/mnt2/tmp/ \
+                || echo_warn "SCP failed: internal_data_ark.plist"
+            "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/internal_data_ark.plist '${restore_internal_path}'" \
+                || echo_warn "mv failed: internal_data_ark.plist"
+        else
+            echo_error "Cannot determine target path for internal_data_ark.plist"
+        fi
+    else
+        echo_warn "Skipping internal_data_ark.plist (not present in dump)"
+    fi
+
+    # ----- 3. activation_record.plist -----
+    echo_text "Restoring activation_record.plist..."
+    if [ -s "$sim_dir/activation_record.plist" ]; then
+        restore_actrec_path=$("${SSH_CMD[@]}" "ls /mnt2/containers/Data/System/*/Library/activation_records/activation_record.plist 2>/dev/null | head -1" | tr -d '\r')
+        if [ -z "$restore_actrec_path" ]; then
+            restore_actrec_path=$("${SSH_CMD[@]}" "ls /mnt2/containers/Data/System/*/Library/activation_records/*_record.plist 2>/dev/null | head -1" | tr -d '\r')
+        fi
+        if [ -z "$restore_actrec_path" ]; then
+            container_dir=$("${SSH_CMD[@]}" "ls -d /mnt2/containers/Data/System/*/Library/ 2>/dev/null | head -1" | tr -d '\r')
+            if [ -n "$container_dir" ]; then
+                restore_actrec_path="${container_dir}activation_records/activation_record.plist"
+            fi
+        fi
+        if [ -n "$restore_actrec_path" ]; then
+            echo_text "  target: $restore_actrec_path"
+            "${SSH_CMD[@]}" "mkdir -p \"$(dirname "$restore_actrec_path")\""
+            "${SCP_CMD[@]}" "$sim_dir/activation_record.plist" root@127.0.0.1:/mnt2/tmp/ \
+                || echo_warn "SCP failed: activation_record.plist"
+            "${SSH_CMD[@]}" "mv -vf /mnt2/tmp/activation_record.plist '${restore_actrec_path}'" \
+                || echo_warn "mv failed: activation_record.plist"
+        else
+            echo_error "Cannot determine target path for activation_record.plist"
+        fi
+    else
+        echo_warn "Skipping activation_record.plist (not present in dump)"
+    fi
+
+    # ----- 清理 -----
+    "${SSH_CMD[@]}" "rm -f /mnt2/tmp/lockdown_data_ark.plist /mnt2/tmp/internal_data_ark.plist /mnt2/tmp/activation_record.plist 2>/dev/null || true"
+
+    echo_warn ""
+    echo_warn "SIM restore finished."
+    echo_warn "Notes:"
+    echo_warn "  - If mobileactivationd doesn't reload automatically, reboot the device"
+    echo_warn "  - Backup of original files: /mnt2/.../*.bak (if cp -p succeeded)"
+    echo_warn "  - SIM/IMEI may or may not work depending on baseband state"
+
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
+    exit
+elif [ "$1" = 'erase-setup-test-branch' ]; then
+    echo_warn "======================================================================"
+    echo_warn " SUPER MOTHRFKKING DANGEROUS ACT DETECTED!!!!!"
+    echo_warn " erase-setup-test-branch"
+    echo_warn " Test branch for erase-setup on iOS 12.4.5 ~ 14.8.1"
+    echo_warn " The original Erase Setup refuses these versions (12.4.5+/12.5+/13.3+/14.x)"
+    echo_warn " This option has 99% of chance to bootloop"
+    echo_warn " Backup your data before doing it, BACK IT UP, I'M SERIIIIIOOOOUUUSS!!"
+    echo_warn " Once a bootloop occurs, save your device via [Bootloop Rescue] + Your former backup"
+    echo_warn " Waiting 1 minute to continue..."
+    echo_warn "======================================================================"
+    sleep 60
+
+    # ===== Linux usbmuxd 重启 =====
     if [ "$(uname)" = 'Linux' ]; then
         sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
         sudo killall usbmuxd > /dev/null 2>&1 || true
@@ -2287,16 +2599,258 @@ elif [ "$1" = 'cert-bypass' ]; then
         sleep .1
     fi
 
-    echo_text "This bypass will push an activation certificate (.pem) file to 
+    # ===== 启动 iproxy =====
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
+    sleep 1
+
+    # ===== SSH 连通性检查 =====
+    if ! "${SSH_CMD[@]}" "true" > /dev/null 2>&1; then
+        echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    # ===== 挂载系统分区 =====
+    system_partition=$(detect_system_partition)
+    if [ -z "$system_partition" ]; then
+        echo_error "Cannot find system partition device"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    echo_text "System partition: $system_partition"
+
+    if ! "${SSH_CMD[@]}" "test -f /mnt1/System/Library/CoreServices/SystemVersion.plist"; then
+        "${SSH_CMD[@]}" "/sbin/mount_apfs $system_partition /mnt1 || true"
+    fi
+    if ! "${SSH_CMD[@]}" "test -f /mnt1/System/Library/CoreServices/SystemVersion.plist"; then
+        "${SSH_CMD[@]}" "/sbin/mount_hfs $system_partition /mnt1 2>&1 | grep -v 'Could not create property for re-key environment check' || true"
+    fi
+    if ! "${SSH_CMD[@]}" "test -f /mnt1/System/Library/CoreServices/SystemVersion.plist"; then
+        echo_error "Failed to mount /mnt1"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    # ===== 读取设备真实版本 =====
+    "${SCP_CMD[@]}" root@127.0.0.1:/mnt1/System/Library/CoreServices/SystemVersion.plist . || true
+    if [ ! -s SystemVersion.plist ]; then
+        echo_error "Cannot read SystemVersion.plist"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+    device_version=$(grep -A1 '<key>ProductVersion</key>' SystemVersion.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
+    device_build=$(grep -A1 '<key>ProductBuildVersion</key>' SystemVersion.plist | grep '<string>' | sed -E 's/.*<string>([^<]+)<\/string>.*/\1/')
+    rm -f SystemVersion.plist
+    device_major_version=$(echo "$device_version" | cut -d. -f1)
+    device_minor_version=$(echo "$device_version" | cut -d. -f2)
+    device_patch_version=$(echo "$device_version" | cut -d. -f3); device_patch_version=${device_patch_version:-0}
+    echo_text "Device Version: $device_version ($device_build)"
+
+    # ===== 版本范围检查：12.4.5 ~ 14.8.1 =====
+    # 判断 >= 12.4.5
+    ver_ge_lower=0
+    if [ "$device_major_version" -gt 12 ]; then
+        ver_ge_lower=1
+    elif [ "$device_major_version" -eq 12 ]; then
+        if [ "$device_minor_version" -gt 4 ]; then
+            ver_ge_lower=1
+        elif [ "$device_minor_version" -eq 4 ] && [ "$device_patch_version" -ge 5 ]; then
+            ver_ge_lower=1
+        fi
+    fi
+    # 判断 <= 14.8.1
+    ver_le_upper=0
+    if [ "$device_major_version" -lt 14 ]; then
+        ver_le_upper=1
+    elif [ "$device_major_version" -eq 14 ]; then
+        if [ "$device_minor_version" -lt 8 ]; then
+            ver_le_upper=1
+        elif [ "$device_minor_version" -eq 8 ] && [ "$device_patch_version" -le 1 ]; then
+            ver_le_upper=1
+        fi
+    fi
+
+    if [ "$ver_ge_lower" != "1" ] || [ "$ver_le_upper" != "1" ]; then
+        echo_error "Out of test range (12.4.5 ~ 14.8.1). Detected: $device_version"
+        echo_error "For iOS <= 12.4.4, use 'erase-setup' instead."
+        echo_error "For iOS > 14.8.1, this test branch is not yet verified."
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    echo_text "Version $device_version is in test range (12.4.5 ~ 14.8.1)"
+
+    # ===== 测试模式确认 =====
+    echo_warn ""
+    echo_warn "About to perform on $device_version:"
+    echo_warn "  1. rm -rf /mnt1/Applications/Setup.app"
+    echo_warn "  2. nvram oblit-inprogress=5   (WILL WIPE data on next boot)"
+    echo_warn "  3. rename system snapshot to orig-fs  (iOS 11.3+)"
+    echo_warn ""
+    echo_warn "If it bootloops, restore via DFU + iTunes/Finder."
+    echo_warn "Proceeding in 10s (Ctrl+C to abort)..."
+    sleep 10
+
+    # ===== 删除 Setup.app =====
+    if "${SSH_CMD[@]}" "test -d /mnt1/Applications/Setup.app"; then
+        echo_text "Removing /mnt1/Applications/Setup.app"
+        "${SSH_CMD[@]}" "mv /mnt1/Applications/Setup.app /mnt1/Applications/Setup.app.bak"
+    else
+        echo_warn "Setup.app not found at /mnt1/Applications/Setup.app (already removed?)"
+    fi
+
+    # ===== 设 oblit-inprogress=5（iOS 10+ 绝对必要）=====
+    echo_text "Setting oblit-inprogress=5"
+    "${SSH_CMD[@]}" "/usr/sbin/nvram oblit-inprogress=5" || echo_warn "nvram oblit-inprogress=5 failed"
+
+    # ===== 重命名 snapshot（iOS 11.3+）=====
+    if [ "$device_major_version" -ge 11 ] && [ "$device_minor_version" -ge 3 ] || [ "$device_major_version" -gt 11 ]; then
+        echo_text "Checking system snapshot..."
+        system_snapshot=$("${SSH_CMD[@]}" "/usr/bin/snaputil -l /mnt1 2>/dev/null | head -1" | tr -d '\r')
+        echo_text "  Current snapshot: ${system_snapshot:-<none>}"
+        if [ -n "$system_snapshot" ] && [ "$system_snapshot" != "orig-fs" ]; then
+            echo_text "  Renaming snapshot to orig-fs..."
+            "${SSH_CMD[@]}" "/usr/bin/snaputil -n \"$system_snapshot\" orig-fs /mnt1" \
+                || echo_warn "snaputil rename failed"
+        else
+            echo_text "  Snapshot already orig-fs or none present"
+        fi
+    fi
+
+    # ===== 收尾 =====
+    echo_warn ""
+    echo_warn "======================================================================"
+    echo_warn "erase-setup-test-branch finished"
+    echo_warn "Next steps:"
+    echo_warn "  1. Reboot device manually (oblit-inprogress=5 will trigger data wipe)"
+    echo_warn "     Run: sshcommand.sh reboot  (or ssh in and /sbin/reboot)"
+    echo_warn "  2. If device boots to Home Screen: SUCCESS (bypass worked)"
+    echo_warn "  3. If device bootloops: FAIL — restore via [Bootloop Rescue]"
+    echo_warn "  4. Report result to developer for follow-up"
+    echo_warn "  5. Please file me an issue about FULL logs and descriptions!"
+    echo_warn "  THANK YOU FOR YOUR TESTING!! It would be great if it really succeeded"
+    echo_warn "======================================================================"
 
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
         sudo killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
-else
-    echo_error "No parameter specified, must specify <action> parameter:"
-    echo_code "./sshcommand.sh <action> <--proxy>"
-    echo_code "e.g. ./sshcommand.sh jailbreak"
-    echo_text "The '--proxy arguments will set the download URLs to a GitHub mirror, for Chinese users."
+elif [ "$1" = 'dump-logs' ]; then
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+        sleep .1
+        sudo usbmuxd -pf > /dev/null 2>&1 &
+        sleep .1
+    fi
+    "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
+    sleep 1
+
+    if ! "${SSH_CMD[@]}" "true" > /dev/null 2>&1; then
+        echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    if ! "${SSH_CMD[@]}" "test -d /mnt2/mobile"; then
+        echo_text "Mounting data partition..."
+        "${SSH_CMD[@]}" "/usr/bin/mount_filesystems 2>/dev/null || mount.sh pv 2>/dev/null || true"
+    fi
+    if ! "${SSH_CMD[@]}" "test -d /mnt2/mobile"; then
+        echo_error "Failed to mount /mnt2 (data partition)"
+        killall iproxy > /dev/null 2>&1 || true
+        if [ "$(uname)" = 'Linux' ]; then
+            sudo killall usbmuxd > /dev/null 2>&1 || true
+        fi
+        exit 1
+    fi
+
+    device_tag=""
+    device_tag=$("$bin"/ideviceinfo -k SerialNumber 2>/dev/null | tr -d '[:space:]' || true)
+    if [ -z "$device_tag" ]; then
+        device_tag=$("${SSH_CMD[@]}" 'for f in /iPhone* /iPod* /iPad*; do [ -f "$f" ] && echo "${f#/}" && break; done' | tr -d '\r,/')
+    fi
+    [ -z "$device_tag" ] && device_tag="unknown"
+    echo_text "Device tag: $device_tag"
+
+    logs_dir="userdata/logs/${device_tag}"
+    mkdir -p "$logs_dir"
+
+    # 已知的日志路径候选（iOS 12-14）
+    # - Crash logs: mobile 和 root 各有一份
+    # - Panic logs: mobile/root 各自的 CrashReporter/Panics/
+    # - System log: /private/var/log/ (iOS 12 是 asl 文本，iOS 13+ 是 unified log)
+    # - iOS 13+: centralized /private/var/log/CrashReporter/
+    candidates=(
+        "mobile/Library/Logs/CrashReporter"
+        "root/Library/Logs/CrashReporter"
+        "log"
+    )
+
+    found_any=0
+    for rel in "${candidates[@]}"; do
+        src="/mnt2/${rel}"
+        if "${SSH_CMD[@]}" "test -d '$src'"; then
+            safe_name=$(echo "$rel" | tr '/' '_')
+            out_sub="$logs_dir/${safe_name}"
+            mkdir -p "$out_sub"
+            echo_text "Dumping /private/var/${rel} ..."
+            if "${SSH_CMD[@]}" "tar -cf - -C '/mnt2/$(dirname "$rel")' '$(basename "$rel")'" | tar -xf - -C "$out_sub/" --strip-components=1; then
+                file_count=$(find "$out_sub" -type f 2>/dev/null | wc -l | tr -d ' ')
+                size_human=$(du -sh "$out_sub" 2>/dev/null | cut -f1)
+                echo_text "  → $out_sub ($file_count files, $size_human)"
+                found_any=1
+            else
+                echo_warn "  → tar dump failed for $src"
+            fi
+        fi
+    done
+
+    if [ "$found_any" = "0" ]; then
+        echo_warn "No standard log directories found in /mnt2"
+        echo_warn "(device may have just been restored; or logs wiped)"
+    fi
+
+    # 额外：单独抓最近一份 Panic log 的名字列表，方便一眼看到有没有 panic
+    echo ""
+    echo_text "Searching for panic logs..."
+    panic_count=$("${SSH_CMD[@]}" '
+        find /mnt2/mobile/Library/Logs /mnt2/root/Library/Logs /mnt2/log 2>/dev/null | grep -c -i panic
+    ' | tr -d '\r')
+    if [ "$panic_count" -gt 0 ]; then
+        echo_warn "Found $panic_count file(s) with 'panic' in name:"
+        "${SSH_CMD[@]}" '
+            find /mnt2/mobile/Library/Logs /mnt2/root/Library/Logs /mnt2/log 2>/dev/null | grep -i panic | head -20
+        ' | sed 's|^|    |'
+    else
+        echo_text "  no panic logs found"
+    fi
+
+    echo ""
+    echo_text "Full log dump: $logs_dir/"
+
+    killall iproxy > /dev/null 2>&1 || true
+    if [ "$(uname)" = 'Linux' ]; then
+        sudo killall usbmuxd > /dev/null 2>&1 || true
+    fi
+    exit
 fi

@@ -26,53 +26,21 @@ Acts that might/will trigger bootloops are:
 
 3 Using [Erase Setup.app] on unsupported system versions
 
-4 Messing around the filesystem after partitions are mounted, after connecting to SSH
+4 Messing around the filesystem after partitions are mounted, after connecting to SSH 
 
-5 ...and many more. But the 4 listed above are the most happened occasions.
+6 ...and many more. But the 5 listed above are the most happened occasions.
 
-### After Booting Usage:
+## About [Erase Setup.app {EXPERIMENTAL}]
 
-( The phrase 'After Booting' means after the ramdisk components is sent and ready, i.e. Code waterfall stops after appearing)
+This tool was created because LIBRE-HACTIVATOR (a repo) uses this as iCloud bypass, HOWEVER, many research docs, even facts proves that removing setup.app will cause bootloop on versions on 12.4.5+, 13.2.3+, 14+ ~ 14.8.1, so the fact is that it does NOT erase setup,app, it renames it to "setup.app.bak".
+Still, a fair chance of bootloop will occur, PLEASE BACK UP YOUR DATA, I'M SERIOUS. Once it occurs, please use [Bootloop Rescue] to save your device, then restore your backed up data onto it.
 
-{ Selections with * has a chance to BOOTLOOP your device! Continue with caution }
-
-[Reboot Device]           
-Who wants to reboot it manually when it could be done with a simple click?
-
-[Dump SHSH Blobs]         
-Dump SHSH Blobs for untethered downgrading (If TSSSaver server does not have one of those), only for iOS 15 and below.
-
-[Dump All Disk Data] *    
-Packs your whole device's disk data into a single .gz file. Same as the System/User Data partition. (Which also had a chance of bootlooping!)
-
-[Restore All Disk Data] * 
-Restore that .gz file to target device. Could only be used on the same device you extracted earlier. Same as the System/User Data partition.
-
-[Backup Activation]       
-Extract activation files from your device, if you're downgrading to a legacy version that's too old that it cannot be activated, this is your choice.
-
-[Restore Activation]      
-Simply restore the activation file extracted earlier. Activation files are NOT universal! One set of activation files can only be used on the same device you extracted earlier.
-
-[Bruteforce Passcode]     
-Brute force unlimited attempts on retrying passcode without being locked. It CANNOT erase the passcode!!! 
-
-[Install TrollStore via Helper]
-Installs the TrollStore itself onto your device. This one is recommended.
-
-[Install TrollStore via Installer]      
-Install TrollStore Helper by replacing a System app, supports every device on 14.0 - 16.7 RC and 17.0 It installs TrollStore using the helper, NOT the TrollStore itself!
-
-[Erase Device]            
-Just do the stuff as the button say, erase device while keeping the firmware version. Supports iOS 9+, and THINK TWICE BEFORE DOING IT.
- 
-[Jailbreak (Legacy)]      
-Jailbreak using the Legacy-iOS-Kit ramdisk method. 
-
-[Erase Setup.app] *       
-After mounting the partitions, remove Setup.app on /mnt1/Applications/Setup.app. DO NOT USE IT ON VERSIONS BESIDES 6.0 - 12.4.4, 13.0 - 13.2.3 , OR IT WILL CAUSE BOOTLOOP! 
+#### It will be a huge pleasure of me if you offer the test results. Please file me an issue about your experience, logs and final result. THANKS! ####
 
 ### Troubleshooting:
+
+#### On macOS, try running this in terminal to see full logs:
+```/Applications/Ramdisque.app/Contents/MacOS/Ramdisque```
 
 0 How to enter kDFU mode on A5 devices, and why can't I enter pwnDFU mode?
     Jailbreak it with any method, Open Cydia/Zebra, add source URL 'repo.tihmstar.net'
@@ -102,7 +70,10 @@ After mounting the partitions, remove Setup.app on /mnt1/Applications/Setup.app.
  @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
  @    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
  @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
- Try this command:
+ Click [Fix SSH Connection], or try this command:
  ```rm -f ~/.ssh/known_hosts```
 or explicitly:
 ```rm -f /Users/$(whoami)/.ssh/known_hosts```
+
+5 "No such file or directory"
+  Uhhhh, you're not moving that app to /Applications, or tampered ramdisquedata folder right? Or maybe it's my fault.

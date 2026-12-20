@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-pwd
 clear
 
 color_R=$(tput setaf 9)
@@ -15,6 +14,9 @@ log() { echo "${color_G}[*] ${1}${color_N}"; }
 warn() { echo "${color_Y}[WARNING] ${1}${color_N}"; }
 input() { echo "${color_Y}[Input] ${1}${color_N}"; }
 error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
+
+# If there's a new feature update that requires more UI entry, set this to 1 to replace the /A/R.app/C/MacOS/Ramdisque binary
+replacebin=0
 
 useproxy() {
     input "Use Github proxy? (Enable this if you're a Chinese user) [y/n]"
@@ -39,11 +41,19 @@ useproxy() {
 updateDarwin() {
     log "Welcome to Ramdisque update script! This script will download and copy the new files into your application."
     sleep 2
-    log "Please make sure that the application is placed in /Applications and isn't running right now as it would replace the Ramdisque application binary."
-    log "Waiting 5s...If you're still running a task and can't quit, press Ctrl + C"
-    sleep 7
-    warn "Killing Ramdisque..."
-    killall Ramdisque
+    log "Checking updates..."
+    if [[ "$(cat /Applications/Ramdisque.app/Contents/Ramdisk/.appconfig/version)" == "1.0" ]]; then
+        log "You're using the latest version."
+        exit
+    fi
+    if [[ $replacebin == 1 ]]; then
+        log "Please make sure that the application is placed in /Applications and isn't running right now as it would replace the Ramdisque application binary."
+        sleep 3
+        log "Waiting 10s...If you're still running a task and can't quit, press Ctrl + C"
+        sleep 10
+        warn "Killing Ramdisque..."
+        killall Ramdisque
+    fi
     useproxy
     input "Continue with an Enter"
     read -s

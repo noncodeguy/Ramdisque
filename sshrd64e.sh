@@ -11,7 +11,6 @@ NR_RESOURCES="$ROOT/resources"
 NR_CACHE="$ROOT/cache"
 NR_WORK="$ROOT/work"
 NR_BOOTCHAIN_ROOT="$ROOT/sshramdisk"
-PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$NR_TOOLS${PATH:+:$PATH}"
 IRECOVERY="$NR_TOOLS/irecovery"
 PZB="$NR_TOOLS/pzb"
 IMG4="$NR_TOOLS/img4"
@@ -1204,9 +1203,11 @@ if [[ "$action" == "boot" ]]; then
         shopt -u nullglob
 
         _dirs=()
-        for _c in "${_cands[@]}"; do
-            [[ -d "$_c" ]] && _dirs+=("$_c")
-        done
+        if (( ${#_cands[@]} > 0 )); then
+            for _c in "${_cands[@]}"; do
+                [[ -d "$_c" ]] && _dirs+=("$_c")
+            done
+        fi
 
         if [[ ${#_dirs[@]} -eq 0 ]]; then
             error "No bootchain for ECID $target_ecid${SELECTION:+ version $SELECTION}"

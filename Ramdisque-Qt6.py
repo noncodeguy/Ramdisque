@@ -4,12 +4,12 @@ import re
 import time
 import subprocess
 import threading
-from PyQt5.QtWidgets import (
+from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QMessageBox, QDialog,
     QLabel, QPushButton, QStackedWidget, QFrame, QSizePolicy, QCheckBox, QTextEdit, QLineEdit
 )
-from PyQt5.QtGui import QFont, QPixmap, QFontMetrics, QTextCursor, QColor, QTextCharFormat
-from PyQt5.QtCore import Qt, pyqtSignal, QProcess, QProcessEnvironment
+from PyQt6.QtGui import QFont, QPixmap, QFontMetrics, QTextCursor, QColor, QTextCharFormat
+from PyQt6.QtCore import Qt, pyqtSignal, QProcess, QProcessEnvironment
 
 # ================= 路径常量定义 =================
 if os.path.exists("/Applications/Ramdisque.app/Contents/Ramdisk"):
@@ -40,7 +40,7 @@ class CustomInputDialog(QDialog):
         self.setFixedWidth(450)
         self.setFixedHeight(220)
         self.setSizeGripEnabled(False)
-        
+
         self.setStyleSheet("""
             QDialog { 
                 background-color: #2C2C2C; 
@@ -56,7 +56,7 @@ class CustomInputDialog(QDialog):
 
         text_lbl = QLabel(text)
         text_lbl.setStyleSheet("font-size: 13px;")
-        text_lbl.setAlignment(Qt.AlignCenter)
+        text_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         text_lbl.setWordWrap(True)
 
         self.input_field = QLineEdit()
@@ -79,8 +79,8 @@ class CustomInputDialog(QDialog):
 
         cancel_btn = QPushButton("Cancel")
         cancel_btn.setFixedHeight(28)
-        cancel_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        cancel_btn.setCursor(Qt.PointingHandCursor)
+        cancel_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cancel_btn.setStyleSheet("""
             QPushButton { background-color: #555555; color: white; border-radius: 6px; font-size: 12px; border: none; }
             QPushButton:hover { background-color: #666666; }
@@ -89,8 +89,8 @@ class CustomInputDialog(QDialog):
 
         ok_btn = QPushButton("OK")
         ok_btn.setFixedHeight(28)
-        ok_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        ok_btn.setCursor(Qt.PointingHandCursor)
+        ok_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         ok_btn.setStyleSheet("""
             QPushButton { background-color: #007AFF; color: white; border-radius: 6px; font-size: 12px; font-weight: bold; border: none; }
             QPushButton:hover { background-color: #1A8AFF; }
@@ -118,20 +118,24 @@ class RunningDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        
+        self.setWindowFlags(
+            Qt.WindowType.Dialog
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+
         self.log_font = QFont("SF Mono", 10)
         fm = QFontMetrics(self.log_font)
         char_width = fm.horizontalAdvance("M")
         char_height = fm.lineSpacing()
-        
+
         text_width = char_width * 80 + 20
         text_height = char_height * 40 + 10
-        
+
         self.window_width = text_width + 40
         self.window_height = text_height + 120
-        
+
         self.setFixedSize(self.window_width, self.window_height)
         self._drag_pos = None
         self.is_done = False
@@ -145,17 +149,17 @@ class RunningDialog(QDialog):
                 border: 1px solid #444444;
             }
         """)
-        
+
         layout = QVBoxLayout(self.frame)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(15)
-        
+
         self.title_lbl = QLabel("In progress...")
-        title_font = QFont("SF Pro", 20, QFont.Bold)
+        title_font = QFont("SF Pro", 20, QFont.Weight.Bold)
         self.title_lbl.setFont(title_font)
-        self.title_lbl.setAlignment(Qt.AlignCenter)
+        self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_lbl.setStyleSheet("color: white; background: transparent; border: none;")
-        
+
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
         self.log_text.setFont(self.log_font)
@@ -187,22 +191,22 @@ class RunningDialog(QDialog):
             }
         """)
         self.log_text.setFixedSize(text_width, text_height)
-        
+
         self.exit_btn = QPushButton("Exit Task")
         self.exit_btn.setFixedHeight(32)
-        self.exit_btn.setCursor(Qt.PointingHandCursor)
+        self.exit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.exit_btn.setStyleSheet("""
             QPushButton { background-color: #555555; color: white; border-radius: 6px; font-size: 13px; border: none; }
             QPushButton:hover { background-color: #666666; }
             QPushButton:pressed { background-color: #444444; }
         """)
         self.exit_btn.clicked.connect(self.exit_requested.emit)
-        
+
         log_layout = QHBoxLayout()
         log_layout.addStretch()
         log_layout.addWidget(self.log_text)
         log_layout.addStretch()
-        
+
         layout.addWidget(self.title_lbl)
         layout.addLayout(log_layout)
         layout.addWidget(self.exit_btn)
@@ -218,51 +222,47 @@ class RunningDialog(QDialog):
         """)
 
     def get_ansi_color(self, code):
-        # 基础 16 色，针对 macOS 的 tput 优化
         basic_colors = {
             0: "#000000", 1: "#800000", 2: "#008000", 3: "#808000",
             4: "#000080", 5: "#800080", 6: "#008080", 7: "#c0c0c0",
-            8: "#808080", 9: "#FF453A", 10: "#32D74B", 11: "#FFD60A", 
+            8: "#808080", 9: "#FF453A", 10: "#32D74B", 11: "#FFD60A",
             12: "#0A84FF", 13: "#BF5AF2", 14: "#64D2FF", 15: "#FFFFFF"
         }
         if code in basic_colors:
             return QColor(basic_colors[code])
-            
+
         if 16 <= code <= 231:
-            # 6x6x6 颜色立方
             code -= 16
             r = (code // 36) * 51
             g = ((code % 36) // 6) * 51
             b = (code % 6) * 51
             return QColor(r, g, b)
-            
+
         if 232 <= code <= 255:
-            # 灰阶
             gray = 8 + (code - 232) * 10
             return QColor(gray, gray, gray)
-            
+
         return QColor("#CCCCCC")
 
     def append_log(self, text):
         cursor = self.log_text.textCursor()
-        cursor.movePosition(QTextCursor.End)
-        
-        # 匹配 \x1b[...m (颜色) 和 \x1b(... (字符集切换)
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+
         parts = re.split(r'(\x1b\[[0-9;]*m|\x1b\([A-Za-z0-9])', text)
-        
+
         fmt = QTextCharFormat()
         fmt.setForeground(QColor("#CCCCCC"))
-        
+
         for part in parts:
             if not part:
                 continue
-            
+
             if part.startswith('\x1b['):
                 codes_str = part[2:-1]
-                if not codes_str: # \x1b[m
+                if not codes_str:
                     fmt.setForeground(QColor("#CCCCCC"))
                     continue
-                    
+
                 codes = codes_str.split(';')
                 i = 0
                 while i < len(codes):
@@ -270,46 +270,42 @@ class RunningDialog(QDialog):
                     if c == '0' or c == '':
                         fmt.setForeground(QColor("#CCCCCC"))
                         i += 1
-                    elif c == '38' and i + 2 < len(codes) and codes[i+1] == '5':
-                        # 256色
-                        color_idx = int(codes[i+2])
+                    elif c == '38' and i + 2 < len(codes) and codes[i + 1] == '5':
+                        color_idx = int(codes[i + 2])
                         fmt.setForeground(self.get_ansi_color(color_idx))
                         i += 3
                     elif c == '39':
-                        # 默认颜色
                         fmt.setForeground(QColor("#CCCCCC"))
                         i += 1
                     elif c.isdigit() and int(c) in range(30, 38):
-                        # 标准 8色
                         color_idx = int(c) - 30
                         fmt.setForeground(self.get_ansi_color(color_idx))
                         i += 1
                     elif c.isdigit() and int(c) in range(90, 98):
-                        # 亮色 8色
                         color_idx = int(c) - 90 + 8
                         fmt.setForeground(self.get_ansi_color(color_idx))
                         i += 1
                     else:
                         i += 1
             elif part.startswith('\x1b('):
-                # 忽略字符集切换，不显示
                 pass
             else:
                 cursor.insertText(part, fmt)
-                
+
         self.log_text.setTextCursor(cursor)
         scrollbar = self.log_text.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
-            self._drag_pos = event.globalPos() - self.pos()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint() - self.pos()
             event.accept()
 
     def mouseMoveEvent(self, event):
-        if self._drag_pos and event.buttons() == Qt.LeftButton:
-            self.move(event.globalPos() - self._drag_pos)
+        if self._drag_pos and event.buttons() == Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
             event.accept()
+
 
 # ================= 主界面 =================
 class MainPage(QWidget):
@@ -319,7 +315,7 @@ class MainPage(QWidget):
         self.show_settings_cb = show_settings_cb
         self.run_cmd_cb = run_cmd_cb
         self.get_settings_cb = get_settings_cb
-        
+
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -336,34 +332,34 @@ class MainPage(QWidget):
         title_font.setPointSize(24)
         self.title = QLabel("Ramdisque")
         self.title.setFont(title_font)
-        self.title.setAlignment(Qt.AlignHCenter)
+        self.title.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
         sub_font = QFont()
         sub_font.setFamilies(["SF Mono", "SFMono-Regular", "Menlo", "Consolas", "Courier New"])
         sub_font.setPointSize(12)
-        sub_font.setWeight(QFont.Light)
+        sub_font.setWeight(QFont.Weight.Light)
         self.subtitle = QLabel("made by dev noncodeguy")
         self.subtitle.setFont(sub_font)
-        self.subtitle.setAlignment(Qt.AlignHCenter)
+        self.subtitle.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.subtitle.setStyleSheet("color: #8E8E93;")
 
         l1.addWidget(self.title)
         l1.addWidget(self.subtitle)
         root.addWidget(w1)
-        
+
         w_info = QWidget()
         w_info.setFixedHeight(40)
         l_info = QVBoxLayout(w_info)
         l_info.setContentsMargins(0, 10, 0, 10)
-        
+
         info_font = QFont()
         info_font.setFamilies(["SF Pro", "SF Pro Display", ".AppleSystemUIFont", "Helvetica Neue", "Segoe UI", "Arial"])
         info_font.setPointSize(14)
         self.device_lbl = QLabel("Device: —  |  Version: —  |  Build: —")
         self.device_lbl.setFont(info_font)
-        self.device_lbl.setAlignment(Qt.AlignCenter)
+        self.device_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.device_lbl.setStyleSheet("color: #E0E0E0;")
-        
+
         l_info.addWidget(self.device_lbl)
         root.addWidget(w_info)
         root.addSpacing(10)
@@ -373,7 +369,7 @@ class MainPage(QWidget):
             QPushButton:hover { background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #757575, stop:1 #626262); border: 1px solid #888888; }
             QPushButton:pressed { background-color: #444444; border: 1px solid #666666; }
         """
-        
+
         self.btn_font = QFont()
         self.btn_font.setFamilies(["SF Pro", "SF Pro Display", ".AppleSystemUIFont", "Helvetica Neue", "Segoe UI", "Arial"])
         self.btn_font.setPointSize(12)
@@ -384,67 +380,70 @@ class MainPage(QWidget):
 
         w2 = QWidget()
         w2.setFixedHeight(110)
-        
+
         btn_l1 = QPushButton("Create Ramdisk", w2)
         btn_l1.setGeometry(110, 20, 180, 24)
         btn_l1.setFont(self.btn_font)
-        btn_l1.setCursor(Qt.PointingHandCursor)
+        btn_l1.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_l1.setStyleSheet(self.btn_style)
         btn_l1.clicked.connect(self.act_create_ramdisk)
 
         icon1 = QLabel(w2)
-        icon1.setPixmap(QPixmap(f"{PIC_DIR}/icons/1.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        icon1.setGeometry(30, 30, 60, 60) 
+        icon1.setPixmap(QPixmap(f"{PIC_DIR}/icons/1.png").scaled(
+            60, 60, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        icon1.setGeometry(30, 30, 60, 60)
         icon1.raise_()
 
         text_l1 = QLabel("Download firmware components, \ndecrypt and patch locally to \ncreate a custom ramdisk", w2)
         text_l1.setFont(text_font)
         text_l1.setStyleSheet("color: #E0E0E0;")
-        text_l1.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_l1.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         text_l1.setWordWrap(True)
         text_l1.setGeometry(110, 48, 180, 60)
 
         btn_r1 = QPushButton("Boot Ramdisk", w2)
         btn_r1.setGeometry(390, 20, 180, 24)
         btn_r1.setFont(self.btn_font)
-        btn_r1.setCursor(Qt.PointingHandCursor)
+        btn_r1.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_r1.setStyleSheet(self.btn_style)
         btn_r1.clicked.connect(self.act_boot_ramdisk)
 
         icon4 = QLabel(w2)
-        icon4.setPixmap(QPixmap(f"{PIC_DIR}/icons/4.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon4.setPixmap(QPixmap(f"{PIC_DIR}/icons/4.png").scaled(
+            60, 60, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         icon4.setGeometry(310, 30, 60, 60)
         icon4.raise_()
 
         text_r1 = QLabel("Set device to pwned DFU mode, \nsend the patched components\nto enter 'Ramdisk mode'.", w2)
         text_r1.setFont(text_font)
         text_r1.setStyleSheet("color: #E0E0E0;")
-        text_r1.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_r1.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         text_r1.setWordWrap(True)
         text_r1.setGeometry(390, 48, 180, 60)
-        
+
         root.addWidget(w2)
 
-        # ===== 第二排 (原第三排) =====
+        # ===== 第二排 =====
         w6 = QWidget()
         w6.setFixedHeight(110)
-        
+
         btn_l3 = QPushButton("Connect to SSH", w6)
         btn_l3.setGeometry(110, 20, 180, 24)
         btn_l3.setFont(self.btn_font)
-        btn_l3.setCursor(Qt.PointingHandCursor)
+        btn_l3.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_l3.setStyleSheet(self.btn_style)
         btn_l3.clicked.connect(self.act_connect_ssh)
 
         icon3 = QLabel(w6)
-        icon3.setPixmap(QPixmap(f"{PIC_DIR}/icons/3.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon3.setPixmap(QPixmap(f"{PIC_DIR}/icons/3.png").scaled(
+            60, 60, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         icon3.setGeometry(30, 20, 60, 60)
         icon3.raise_()
 
         text_l3 = QLabel("Start a new SSH session in a terminal window, then operate inside it", w6)
         text_l3.setFont(text_font)
         text_l3.setStyleSheet("color: #E0E0E0;")
-        text_l3.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_l3.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         text_l3.setWordWrap(True)
         text_l3.setGeometry(110, 48, 180, 60)
 
@@ -452,43 +451,45 @@ class MainPage(QWidget):
         btn_r3.clicked.connect(self.show_utilities_cb)
         btn_r3.setGeometry(390, 20, 180, 24)
         btn_r3.setFont(self.btn_font)
-        btn_r3.setCursor(Qt.PointingHandCursor)
+        btn_r3.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_r3.setStyleSheet(self.btn_style)
 
         icon6 = QLabel(w6)
-        icon6.setPixmap(QPixmap(f"{PIC_DIR}/icons/6.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon6.setPixmap(QPixmap(f"{PIC_DIR}/icons/6.png").scaled(
+            60, 60, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         icon6.setGeometry(310, 20, 60, 60)
         icon6.raise_()
 
         text_r3 = QLabel("Utilities to manipulate the device \nafter booting the ramdisk.", w6)
         text_r3.setFont(text_font)
         text_r3.setStyleSheet("color: #E0E0E0;")
-        text_r3.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_r3.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         text_r3.setWordWrap(True)
         text_r3.setGeometry(390, 48, 180, 60)
-        
+
         root.addWidget(w6)
 
-        # ===== 第三排 (原第二排) =====
+        # ===== 第三排 =====
         w4 = QWidget()
         w4.setFixedHeight(110)
-        
+
         btn_l2 = QPushButton("Manage Ramdisks", w4)
         btn_l2.setGeometry(110, 20, 180, 24)
         btn_l2.setFont(self.btn_font)
-        btn_l2.setCursor(Qt.PointingHandCursor)
+        btn_l2.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_l2.setStyleSheet(self.btn_style)
         btn_l2.clicked.connect(lambda: subprocess.Popen(["open", PATH_SSHRAMDISK]))
 
         icon2 = QLabel(w4)
-        icon2.setPixmap(QPixmap(f"{PIC_DIR}/icons/2.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon2.setPixmap(QPixmap(f"{PIC_DIR}/icons/2.png").scaled(
+            60, 60, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         icon2.setGeometry(30, 20, 60, 60)
         icon2.raise_()
 
         text_l2 = QLabel("Manage created custom ramdisks\nin 'sshramdisk' folder, good for\ncleaning up caches.", w4)
         text_l2.setFont(text_font)
         text_l2.setStyleSheet("color: #E0E0E0;")
-        text_l2.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_l2.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         text_l2.setWordWrap(True)
         text_l2.setGeometry(110, 48, 180, 60)
 
@@ -496,25 +497,26 @@ class MainPage(QWidget):
         btn_r2.clicked.connect(self.show_settings_cb)
         btn_r2.setGeometry(390, 20, 180, 24)
         btn_r2.setFont(self.btn_font)
-        btn_r2.setCursor(Qt.PointingHandCursor)
+        btn_r2.setCursor(Qt.CursorShape.PointingHandCursor)
         btn_r2.setStyleSheet(self.btn_style)
 
         icon5 = QLabel(w4)
-        icon5.setPixmap(QPixmap(f"{PIC_DIR}/icons/5.png").scaled(60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        icon5.setPixmap(QPixmap(f"{PIC_DIR}/icons/5.png").scaled(
+            60, 60, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         icon5.setGeometry(310, 20, 60, 60)
         icon5.raise_()
 
         text_r2 = QLabel("Settings to control acts on how to create or boot ramdisks, and more included.", w4)
         text_r2.setFont(text_font)
         text_r2.setStyleSheet("color: #E0E0E0;")
-        text_r2.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        text_r2.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         text_r2.setWordWrap(True)
         text_r2.setGeometry(390, 48, 180, 60)
-        
+
         root.addWidget(w4)
 
         w7 = QWidget()
-        w7.setFixedHeight(190) # 原 150 + 40
+        w7.setFixedHeight(190)
         l7 = QVBoxLayout(w7)
         l7.setContentsMargins(0, 0, 0, 40)
         l7.setSpacing(16)
@@ -532,33 +534,33 @@ class MainPage(QWidget):
             btn = QPushButton(text, w7)
             btn.setFont(self.btn_font)
             btn.setFixedSize(400, 24)
-            btn.setCursor(Qt.PointingHandCursor)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setStyleSheet(self.btn_style)
             btn.clicked.connect(cmd)
-            l7.addWidget(btn, 0, Qt.AlignHCenter)
+            l7.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
             self.buttons.append(btn)
 
         self.version = QLabel("v1.0", w7)
         self.version.setFont(sub_font)
         self.version.setStyleSheet("color: #8E8E93;")
-        self.version.setGeometry(600 - 40 - 15, 190 - 20 - 15, 40, 20) # Y坐标同步改为 190 减
-        self.version.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.version.setGeometry(600 - 40 - 15, 190 - 20 - 15, 40, 20)
+        self.version.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         root.addWidget(w7)
 
     def act_check_update(self):
         settings = self.get_settings_cb()
-        
+
         if settings["proxy"]:
             url = "https://gh-proxy.org/raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh"
         else:
             url = "https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/update.sh"
-            
+
         update_cmd = f"curl -fsSL {url} -o /tmp/update.sh && chmod +x /tmp/update.sh && /tmp/update.sh"
-        
+
         try:
             subprocess.run([
-                "osascript", 
+                "osascript",
                 "-e", f'tell application "Terminal" to do script "{update_cmd}"',
                 "-e", 'tell application "Terminal" to activate'
             ], check=True)
@@ -572,7 +574,7 @@ class MainPage(QWidget):
         ssh_cmd = f"bash {PATH_COMMAND} ssh"
         try:
             subprocess.run([
-                "osascript", 
+                "osascript",
                 "-e", f'tell application "Terminal" to do script "{ssh_cmd}"',
                 "-e", 'tell application "Terminal" to activate'
             ], check=True)
@@ -581,10 +583,9 @@ class MainPage(QWidget):
 
     def act_create_ramdisk(self):
         settings = self.get_settings_cb()
-        
-        # 拼装 Create Ramdisk 命令
+
         cmd_action = "make-force" if settings["remake"] else "make"
-        
+
         params = []
         if settings["boot_after"]: params.append("--boot")
         if settings["kdfu"]: params.append("--kdfu")
@@ -593,8 +594,12 @@ class MainPage(QWidget):
         args = (" " + " ".join(params)) if params else ""
 
         if "—" in self.device_lbl.text():
-            dialog = CustomInputDialog("Create Ramdisk", "No iDevice detected, Is it in recovery/DFU mode?\nPlease specify a system version for creating a ramdisk (e.g. 15.8.8):", self)
-            if dialog.exec_() == QDialog.Accepted:
+            dialog = CustomInputDialog(
+                "Create Ramdisk",
+                "No iDevice detected, Is it in recovery/DFU mode?\nPlease specify a system version for creating a ramdisk (e.g. 15.8.8):",
+                self
+            )
+            if dialog.exec() == QDialog.DialogCode.Accepted:
                 ver = dialog.get_text()
                 if ver == "GiveMeDaEasterEgg676767":
                     self.run_cmd_cb(f"bash {PATH_MAIN} GiveMeDaEasterEgg676767")
@@ -606,23 +611,25 @@ class MainPage(QWidget):
 
     def act_boot_ramdisk(self):
         settings = self.get_settings_cb()
-        
-        # 按照新的权重（kdfucheck > c8a5check > liter8check > dfu）拼装前置指令
+
         pre_checks = []
         if settings["checkkdfu"]: pre_checks.append(f"bash {PATH_MAIN} kdfucheck")
         if settings["c8a5check"]: pre_checks.append(f"bash {PATH_MAIN} c8a5check")
         if settings["u8pwn"]: pre_checks.append(f"bash {PATH_MAIN} liter8check")
         if not settings["skipdfu"]: pre_checks.append(f"bash {PATH_MAIN} dfu")
 
-        # 拼装 boot 参数
         params = []
         if settings["kdfu"]: params.append("--kdfu")
         if settings["proxy"]: params.append("--proxy")
         args = (" " + " ".join(params)) if params else ""
 
         if "—" in self.device_lbl.text():
-            dialog = CustomInputDialog("Boot Ramdisk", "No iDevice detected, Is it in recovery/DFU mode?\nPlease specify a system version for creating a ramdisk (e.g. 15.8.8):", self)
-            if dialog.exec_() == QDialog.Accepted:
+            dialog = CustomInputDialog(
+                "Boot Ramdisk",
+                "No iDevice detected, Is it in recovery/DFU mode?\nPlease specify a system version for creating a ramdisk (e.g. 15.8.8):",
+                self
+            )
+            if dialog.exec() == QDialog.DialogCode.Accepted:
                 ver = dialog.get_text()
                 if ver == "GiveMeDaEasterEgg676767":
                     self.run_cmd_cb(f"bash {PATH_MAIN} GiveMeDaEasterEgg676767")
@@ -657,7 +664,7 @@ class UtilitiesPage(QWidget):
         section_font = QFont()
         section_font.setFamilies(["SF Pro", "SF Pro Display", ".AppleSystemUIFont"])
         section_font.setPointSize(11)
-        section_font.setWeight(QFont.DemiBold)
+        section_font.setWeight(QFont.Weight.DemiBold)
 
         def create_section_header(text):
             layout = QHBoxLayout()
@@ -665,15 +672,15 @@ class UtilitiesPage(QWidget):
             lbl.setFont(section_font)
             lbl.setStyleSheet("color: #AAAAAA;")
             line = QFrame()
-            line.setFrameShape(QFrame.HLine)
-            line.setFrameShadow(QFrame.Sunken)
+            line.setFrameShape(QFrame.Shape.HLine)
+            line.setFrameShadow(QFrame.Shadow.Sunken)
             line.setStyleSheet("color: #444444;")
             layout.addWidget(lbl)
             layout.addWidget(line, 1)
             return layout
 
         self.actions_data = {
-            "Dump SHSH Blobs": {"title": "Dump Onboard SHSH2 Blobs.", "text": "If you're on iOS 16+, please use Legacy-iOS-Kit to dump fully useful blobs via OpenSSH in normal mode, jailbroken.\nIf you're using 32bit devices, same as above.\nYou can continue this operation too, but the blobs will be unusable .raw files.\nContinue?","red": False, "cmd": f"bash {PATH_COMMAND} dump-blobs"},
+            "Dump SHSH Blobs": {"title": "Dump Onboard SHSH2 Blobs.", "text": "If you're on iOS 16+, please use Legacy-iOS-Kit to dump fully useful blobs via OpenSSH in normal mode, jailbroken.\nIf you're using 32bit devices, same as above.\nYou can continue this operation too, but the blobs will be unusable .raw files.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} dump-blobs"},
             "Reboot": {"title": "Just Reboot.", "text": "Reboot?", "red": False, "cmd": f"bash {PATH_COMMAND} reboot"},
             "Backup Activation": {"title": "Backup Activation Tickets.", "text": "This set of activation will only be usable on this device.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} backup-activation"},
             "Restore Activation": {"title": "Restore Activation Tickets.", "text": "Make sure you're restoring the compatible set of tickets for this device.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} restore-activation"},
@@ -700,15 +707,20 @@ class UtilitiesPage(QWidget):
             "Dump Baseband": {"title": "Dump Baseband Files", "text": "This will dump baseband files from your device, but it's only tested on 32bit devices. Continue at your own risk.\nIt won't cause bootloop anywayy...i think?\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} dump-baseband"},
             "Install Jailbreak (64bit)": {"title": "Install 64bit Jailbreak Bootstrap", "text": "If you're using 64bit devices on iOS 7-9, this option will install untethered jailbreak on your device.\nDo not continue if you're A9 or on 9.3.5(6), as it may cause consequences.\nAnd if you're on iOS 7, proceed to [Install Untether (iOS 7)] next.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-bootstrap789"},
             "Install Untether (iOS 7)": {"title": "Untethering Jailbreak on iOS 7", "text": "If you're using an iOS 7 device, this option will install untether files to your device.\nIf not, do NOT continue as it may cause consequences.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-untether7"},
-            "Install OpenSSH (iOS 10-)": {"title": "Install OpenSSH on iOS 10 And Lower", "text": "If you're on JAILBROKEN iOS 10 and below, this option will install OpenSSH to your device.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-openssh"}
+            "Install OpenSSH (iOS 10-)": {"title": "Install OpenSSH on iOS 10 And Lower", "text": "If you're on JAILBROKEN iOS 10 and below, this option will install OpenSSH to your device.\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} install-openssh"},
+            "Dump SIM Files": {"title": "Dump SIM Files for Your Device", "text": "This option will dump data_ark.plist & activation_record.plist on your device.\nGuaranteed success is for iOS 12-14, however it might work for all versions above iOS 10.3\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} dump-sim"},
+            "Restore SIM Files": {"title": "Restore SIM Files for Your Device", "text": "This option will restore data_ark.plist & activation_record.plist on your device.\nGuaranteed success is for iOS 12-14, however it might work for all versions above iOS 10.3\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} restore-sim"},
+            "Dump Crash Logs": {"title": "Dump Crash Logs", "text": "This option will dump crash/panic logs from your device.\n It's recommended to do this before doing something that might trigger a bootloop!\nContinue?", "red": False, "cmd": f"bash {PATH_COMMAND} dump-logs"},
+            "Erase Setup.app (EXPERIMENTAL)": {"title": "", "text": "text_here", "red": True, "cmd": f"bash {PATH_COMMAND} erase-setup-test-branch"}
         }
 
         main_layout.addLayout(create_section_header("Data/Disk Management"))
         data_btns = [
-            "Dump SHSH Blobs", "Dump Baseband", "Dump All Disk Data", 
+            "Dump SHSH Blobs", "Dump Baseband", "Dump All Disk Data",
             "Backup Activation", "Restore Activation", "Restore All Disk Data",
             "Dump User Data Partition", "Restore User Data Partition", "Erase Device (iOS 9+)",
-            "Dump System Partition", "Restore System Partition", "Erase Device (iOS 8-)"
+            "Dump System Partition", "Restore System Partition", "Erase Device (iOS 8-)",
+            "Dump SIM Files", "Restore SIM Files", "Dump Crash Logs"
         ]
         grid_data = QGridLayout()
         grid_data.setSpacing(8)
@@ -716,15 +728,15 @@ class UtilitiesPage(QWidget):
             btn = QPushButton(text)
             btn.setFixedHeight(24)
             btn.setStyleSheet(btn_style)
-            btn.setCursor(Qt.PointingHandCursor)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda checked, t=text: self.on_btn_clicked(t))
             grid_data.addWidget(btn, i // 3, i % 3)
         main_layout.addLayout(grid_data)
 
         main_layout.addLayout(create_section_header("Installers"))
         install_btns = [
-            "Install TrollStore (via Installer)", "Install TrollStore (via Helper)", "Install OpenSSH (iOS 10-)", 
-            "Install Jailbreak (32bit)", "Install Jailbreak (64bit)", "Install Untether (iOS 7)", 
+            "Install TrollStore (via Installer)", "Install TrollStore (via Helper)", "Install OpenSSH (iOS 10-)",
+            "Install Jailbreak (32bit)", "Install Jailbreak (64bit)", "Install Untether (iOS 7)",
         ]
         grid_install = QGridLayout()
         grid_install.setSpacing(8)
@@ -732,14 +744,14 @@ class UtilitiesPage(QWidget):
             btn = QPushButton(text)
             btn.setFixedHeight(24)
             btn.setStyleSheet(btn_style)
-            btn.setCursor(Qt.PointingHandCursor)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda checked, t=text: self.on_btn_clicked(t))
             grid_install.addWidget(btn, i // 3, i % 3)
         main_layout.addLayout(grid_install)
 
         main_layout.addLayout(create_section_header("Acts Might Be Illegal…"))
         illegal_btns = [
-            "Brute Force Passcode (iOS 7/8)", "Erase Setup.app", "Disable Thermal Monitor", 
+            "Brute Force Passcode (iOS 7/8)", "Erase Setup.app", "Disable Thermal Monitor",
             "Remove iCloud Account", "Skip Setup Steps", "MobileGestalt Bypass"
         ]
         grid_illegal = QGridLayout()
@@ -748,14 +760,14 @@ class UtilitiesPage(QWidget):
             btn = QPushButton(text)
             btn.setFixedHeight(24)
             btn.setStyleSheet(btn_style)
-            btn.setCursor(Qt.PointingHandCursor)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda checked, t=text: self.on_btn_clicked(t))
             grid_illegal.addWidget(btn, i // 3, i % 3)
         main_layout.addLayout(grid_illegal)
 
         main_layout.addLayout(create_section_header("Miscellaneous"))
         misc_btns = [
-            "Reboot", "Disable OTA & Reset", "Disable OTA", "Disable Reset", 
+            "Reboot", "Disable OTA & Reset", "Disable OTA", "Disable Reset",
             "Update Device Time", "Clear NVRAM", "Get Device Version", "Fix SSH Connection"
         ]
         grid_misc = QGridLayout()
@@ -764,21 +776,28 @@ class UtilitiesPage(QWidget):
             btn = QPushButton(text)
             btn.setFixedHeight(24)
             btn.setStyleSheet(btn_style)
-            btn.setCursor(Qt.PointingHandCursor)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda checked, t=text: self.on_btn_clicked(t))
             grid_misc.addWidget(btn, i // 4, i % 4)
         main_layout.addLayout(grid_misc)
+
+        main_layout.addLayout(create_section_header("Testing..."))
+        test_btn = QPushButton("Erase Setup.app (EXPERIMENTAL)")
+        test_btn.setFixedHeight(24)
+        test_btn.setStyleSheet(btn_style)
+        test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        test_btn.clicked.connect(lambda checked, t="Erase Setup.app (EXPERIMENTAL)": self.on_btn_clicked(t))
+        main_layout.addWidget(test_btn)
 
         main_layout.addStretch(1)
         back_btn = QPushButton("Back To Main Menu")
         back_btn.setFixedHeight(28)
         back_btn.setStyleSheet(btn_style)
-        back_btn.setCursor(Qt.PointingHandCursor)
+        back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         back_btn.clicked.connect(self.switch_page_callback)
         main_layout.addWidget(back_btn)
 
     def on_btn_clicked(self, btn_text):
-        # 获取 proxy 状态
         settings = self.get_settings_cb()
         proxy_arg = " --proxy" if settings["proxy"] else ""
 
@@ -786,15 +805,15 @@ class UtilitiesPage(QWidget):
             data = self.actions_data.get(btn_text)
             if data and self.show_custom_message(data["title"], data["text"], data["red"]):
                 dialog = CustomInputDialog(
-                    "TrollStore Helper", 
-                    "Please specify a system app to replace as Persistence Helper, and leave blank for Tips, e.g. Stocks (First letter is capital letter):", 
+                    "TrollStore Helper",
+                    "Please specify a system app to replace as Persistence Helper, and leave blank for Tips, e.g. Stocks (First letter is capital letter):",
                     self
                 )
-                if dialog.exec_() == QDialog.Accepted:
+                if dialog.exec() == QDialog.DialogCode.Accepted:
                     app = dialog.get_text()
                     if not app:
                         app = "Tips"
-                    
+
                     if btn_text == "Install TrollStore (via Installer)":
                         self.run_cmd_cb(f"bash {PATH_COMMAND} install-trollstore-old {app}{proxy_arg}")
                     else:
@@ -810,13 +829,26 @@ class UtilitiesPage(QWidget):
                 if self.show_custom_message("Please Think Twice.", "You'll have to reboot it, enter a wrong passcode couple times to trigger a restore.\nIf you erase your device right now, all of your data will be destroyed. It can't be undone.\nContinue?", True):
                     self.run_cmd_cb(f"bash {PATH_COMMAND} reset78")
         elif btn_text == "Erase Setup.app":
-            if self.show_custom_message("Remove Setup.app", "This feature is only enabled on iOS 6 - 12.4.4 & 13.0 - 13.2.3.\nAlso on iOS 10+, this device will be ERASED afterwards.\nYou may not use Apple ID and sideloading since your device is still unactivated. It just bypassed the Hello screen.\nIf your device is not supported, STOP. As it would mess around the filesystem and cause BOOTLOOP.\nContinue?", True):
-                if self.show_custom_message("Just in case...", "You selected 'Yes' by accident.\nAnd btw, if you stealed someone's phone, please return it.\nContinue?", True):
+            if self.show_custom_message(
+                "Remove Setup.app",
+                "This feature is only enabled on iOS 6 - 12.4.4 & 13.0 - 13.2.3.\nAlso on iOS 10+, this device will be ERASED afterwards.\nYou may not use Apple ID and sideloading since your device is still unactivated. It just bypassed the Hello screen.\nIf your device is not supported, STOP. As it would mess around the filesystem and cause BOOTLOOP.\nContinue?",
+                True
+            ):
+                if self.show_custom_message(
+                    "Just in case...",
+                    "You selected 'Yes' by accident.\nAnd btw, if you stealed someone's phone, please return it.\nContinue?",
+                    True
+                ):
                     self.run_cmd_cb(f"bash {PATH_COMMAND} erase-setup")
+
+        elif btn_text == "Erase Setup.app (EXPERIMENTAL)":
+            if self.show_custom_message("title_here", "text_here", True):
+                if self.show_custom_message("title_here", "text_here", True):
+                    self.run_cmd_cb(f"bash {PATH_COMMAND} erase-setup-test-branch")
         elif btn_text == "MobileGestalt Bypass":
             if self.show_custom_message(
-                "Bypass Hello Screen via MobileGestalt Patcher", 
-                "This option will patch CacheData bitmap block in com.apple.MobileGestalt.plist to fake an activation state, and only supports iOS 15 - 26.1.\nAlso, you'll be unable to use cellular, FaceTime, iCloud and sideload after activating.\nAt last, if you stole someone's phone, please return it.\nContinue?", 
+                "Bypass Hello Screen via MobileGestalt Patcher",
+                "This option will patch CacheData bitmap block in com.apple.MobileGestalt.plist to fake an activation state, and only supports iOS 15 - 26.1.\nAlso, you'll be unable to use cellular, FaceTime, iCloud and sideload after activating.\nAt last, if you stole someone's phone, please return it.\nContinue?",
                 False
             ):
                 self.run_cmd_cb(f"bash {PATH_COMMAND} gestalt-bypass")
@@ -825,19 +857,18 @@ class UtilitiesPage(QWidget):
             if data:
                 if self.show_custom_message(data["title"], data["text"], data["red"]):
                     cmd = data["cmd"]
-                    # 为 Jailbreak 相关的操作加上 proxy 参数
                     if btn_text in ("Install Jailbreak (32bit)", "Install Jailbreak (64bit)"):
                         cmd += proxy_arg
                     self.run_cmd_cb(cmd)
 
     def show_custom_message(self, title, text, is_destructive=False):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Confirm") 
+        dialog.setWindowTitle("Confirm")
         dialog.setModal(True)
-        dialog.setFixedWidth(480) 
-        dialog.setFixedHeight(250)  
+        dialog.setFixedWidth(480)
+        dialog.setFixedHeight(250)
         dialog.setSizeGripEnabled(False)
-        
+
         dialog.setStyleSheet("""
             QDialog { 
                 background-color: #2C2C2C; 
@@ -853,21 +884,21 @@ class UtilitiesPage(QWidget):
 
         title_lbl = QLabel(title)
         title_lbl.setStyleSheet("font-size: 15px; font-weight: bold;")
-        title_lbl.setAlignment(Qt.AlignCenter)
+        title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title_lbl.setWordWrap(True)
 
         text_lbl = QLabel(text)
         text_lbl.setStyleSheet("font-size: 12px;")
-        text_lbl.setAlignment(Qt.AlignCenter)
+        text_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         text_lbl.setWordWrap(True)
 
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(16)
 
         no_btn = QPushButton("No")
-        no_btn.setFixedHeight(28) 
-        no_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        no_btn.setCursor(Qt.PointingHandCursor)
+        no_btn.setFixedHeight(28)
+        no_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        no_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         no_btn.setStyleSheet("""
             QPushButton { background-color: #555555; color: white; border-radius: 6px; font-size: 12px; border: none; }
             QPushButton:hover { background-color: #666666; }
@@ -875,10 +906,10 @@ class UtilitiesPage(QWidget):
         """)
 
         yes_btn = QPushButton("Yes")
-        yes_btn.setFixedHeight(28) 
-        yes_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        yes_btn.setCursor(Qt.PointingHandCursor)
-        
+        yes_btn.setFixedHeight(28)
+        yes_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        yes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+
         if is_destructive:
             yes_btn.setStyleSheet("""
                 QPushButton { background-color: #FF453A; color: white; border-radius: 6px; font-size: 12px; font-weight: bold; border: none; }
@@ -902,8 +933,8 @@ class UtilitiesPage(QWidget):
         no_btn.clicked.connect(dialog.reject)
         yes_btn.clicked.connect(dialog.accept)
 
-        reply = dialog.exec_()
-        return reply == QDialog.Accepted
+        reply = dialog.exec()
+        return reply == QDialog.DialogCode.Accepted
 
 
 # ================= 第三界面 (Settings) =================
@@ -926,13 +957,13 @@ class SettingsPage(QWidget):
         section_font = QFont()
         section_font.setFamilies(["SF Pro", "SF Pro Display", ".AppleSystemUIFont"])
         section_font.setPointSize(11)
-        section_font.setWeight(QFont.DemiBold)
+        section_font.setWeight(QFont.Weight.DemiBold)
 
         checkbox_style = """
             QCheckBox { color: #E0E0E0; spacing: 8px; }
             QCheckBox::indicator { width: 14px; height: 14px; }
         """
-        
+
         checkbox_font = QFont()
         checkbox_font.setFamilies(["SF Pro", "SF Pro Display", ".AppleSystemUIFont", "Helvetica Neue", "Arial"])
         checkbox_font.setPointSize(12)
@@ -943,8 +974,8 @@ class SettingsPage(QWidget):
             lbl.setFont(section_font)
             lbl.setStyleSheet("color: #AAAAAA;")
             line = QFrame()
-            line.setFrameShape(QFrame.HLine)
-            line.setFrameShadow(QFrame.Sunken)
+            line.setFrameShape(QFrame.Shape.HLine)
+            line.setFrameShadow(QFrame.Shadow.Sunken)
             line.setStyleSheet("color: #444444;")
             layout.addWidget(lbl)
             layout.addWidget(line, 1)
@@ -960,11 +991,11 @@ class SettingsPage(QWidget):
                     os.remove(filepath)
 
         main_layout.addLayout(create_section_header("Create Ramdisk"))
-        
+
         self.chk_remake = QCheckBox("Forcibly Remake Ramdisk Every Time")
         self.chk_remake.setStyleSheet(checkbox_style)
         self.chk_remake.setFont(checkbox_font)
-        self.chk_remake.setCursor(Qt.PointingHandCursor)
+        self.chk_remake.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_remake.setChecked(os.path.exists(os.path.join(self.config_dir, "forceremake")))
         self.chk_remake.toggled.connect(lambda checked: toggle_config("forceremake", checked))
         main_layout.addWidget(self.chk_remake)
@@ -972,7 +1003,7 @@ class SettingsPage(QWidget):
         self.chk_boot_after = QCheckBox("Boot Ramdisk after Successful Build")
         self.chk_boot_after.setStyleSheet(checkbox_style)
         self.chk_boot_after.setFont(checkbox_font)
-        self.chk_boot_after.setCursor(Qt.PointingHandCursor)
+        self.chk_boot_after.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_boot_after.setChecked(os.path.exists(os.path.join(self.config_dir, "buildnboot")))
         self.chk_boot_after.toggled.connect(lambda checked: toggle_config("buildnboot", checked))
         main_layout.addWidget(self.chk_boot_after)
@@ -982,23 +1013,23 @@ class SettingsPage(QWidget):
         self.chk_checkm8a5 = QCheckBox("Enable checkm8-a5 For A5 Devices ")
         self.chk_checkm8a5.setStyleSheet(checkbox_style)
         self.chk_checkm8a5.setFont(checkbox_font)
-        self.chk_checkm8a5.setCursor(Qt.PointingHandCursor)
+        self.chk_checkm8a5.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_checkm8a5.setChecked(os.path.exists(os.path.join(self.config_dir, "checkm8a5")))
         self.chk_checkm8a5.toggled.connect(lambda checked: toggle_config("checkm8a5", checked))
         main_layout.addWidget(self.chk_checkm8a5)
-        
+
         self.chk_kdfu = QCheckBox("Use kDFU on 32bit Devices (Default is On For A5(X))")
         self.chk_kdfu.setStyleSheet(checkbox_style)
         self.chk_kdfu.setFont(checkbox_font)
-        self.chk_kdfu.setCursor(Qt.PointingHandCursor)
+        self.chk_kdfu.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_kdfu.setChecked(os.path.exists(os.path.join(self.config_dir, "kdfu")))
         self.chk_kdfu.toggled.connect(lambda checked: toggle_config("kdfu", checked))
         main_layout.addWidget(self.chk_kdfu)
-        
+
         self.chk_skipdfu = QCheckBox("Skip DFU Tutorial")
         self.chk_skipdfu.setStyleSheet(checkbox_style)
         self.chk_skipdfu.setFont(checkbox_font)
-        self.chk_skipdfu.setCursor(Qt.PointingHandCursor)
+        self.chk_skipdfu.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_skipdfu.setChecked(os.path.exists(os.path.join(self.config_dir, "skipdfu")))
         self.chk_skipdfu.toggled.connect(lambda checked: toggle_config("skipdfu", checked))
         main_layout.addWidget(self.chk_skipdfu)
@@ -1006,7 +1037,7 @@ class SettingsPage(QWidget):
         self.chk_checkkdfu = QCheckBox("Check kDFU Before Booting Ramdisk")
         self.chk_checkkdfu.setStyleSheet(checkbox_style)
         self.chk_checkkdfu.setFont(checkbox_font)
-        self.chk_checkkdfu.setCursor(Qt.PointingHandCursor)
+        self.chk_checkkdfu.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_checkkdfu.setChecked(os.path.exists(os.path.join(self.config_dir, "checkkdfu")))
         self.chk_checkkdfu.toggled.connect(lambda checked: toggle_config("checkkdfu", checked))
         main_layout.addWidget(self.chk_checkkdfu)
@@ -1014,25 +1045,25 @@ class SettingsPage(QWidget):
         self.chk_u8 = QCheckBox("Check usbliter8 Pwn State Before Booting Ramdisk")
         self.chk_u8.setStyleSheet(checkbox_style)
         self.chk_u8.setFont(checkbox_font)
-        self.chk_u8.setCursor(Qt.PointingHandCursor)
+        self.chk_u8.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_u8.setChecked(os.path.exists(os.path.join(self.config_dir, "u8pwn")))
         self.chk_u8.toggled.connect(lambda checked: toggle_config("u8pwn", checked))
         main_layout.addWidget(self.chk_u8)
-        
+
         self.chk_c8a5check = QCheckBox("Check checkm8-a5 Pwn State Before Booting Ramdisk")
         self.chk_c8a5check.setStyleSheet(checkbox_style)
         self.chk_c8a5check.setFont(checkbox_font)
-        self.chk_c8a5check.setCursor(Qt.PointingHandCursor)
+        self.chk_c8a5check.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_c8a5check.setChecked(os.path.exists(os.path.join(self.config_dir, "c8a5check")))
         self.chk_c8a5check.toggled.connect(lambda checked: toggle_config("c8a5check", checked))
         main_layout.addWidget(self.chk_c8a5check)
 
         main_layout.addLayout(create_section_header("Miscellaneous"))
-        
+
         self.chk_github = QCheckBox("Use GitHub Proxy (CN Users Exclusive)")
         self.chk_github.setStyleSheet(checkbox_style)
         self.chk_github.setFont(checkbox_font)
-        self.chk_github.setCursor(Qt.PointingHandCursor)
+        self.chk_github.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_github.setChecked(os.path.exists(os.path.join(self.config_dir, "useproxy")))
         self.chk_github.toggled.connect(lambda checked: toggle_config("useproxy", checked))
         main_layout.addWidget(self.chk_github)
@@ -1040,13 +1071,13 @@ class SettingsPage(QWidget):
         self.chk_clear = QCheckBox("Clear Cache On Every Start")
         self.chk_clear.setStyleSheet(checkbox_style)
         self.chk_clear.setFont(checkbox_font)
-        self.chk_clear.setCursor(Qt.PointingHandCursor)
+        self.chk_clear.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chk_clear.setChecked(os.path.exists(os.path.join(self.config_dir, "clear")))
         self.chk_clear.toggled.connect(lambda checked: toggle_config("clear", checked))
         main_layout.addWidget(self.chk_clear)
-        
+
         main_layout.addLayout(create_section_header("Special Thanks to..."))
-        
+
         thanks_text = """libimobiledevice — libimobiledevice, libirecovery, iproxy<br>
 DeepSeek — dedicated the most script patches and basically 100% frontend code<br>
 LukeZGD — basic 32bit ramdisk logic, jailbreak tars, some precomiled binaries<br>
@@ -1058,20 +1089,20 @@ hanakim3945 - MobileGestalt bypassing<br>
 …and a bunch of people that maybe I didn’t mention. sry"""
 
         thanks_lbl = QLabel()
-        thanks_lbl.setTextFormat(Qt.RichText)
+        thanks_lbl.setTextFormat(Qt.TextFormat.RichText)
         thanks_lbl.setText(f'<div style="line-height: 150%;">{thanks_text}</div>')
-        thanks_lbl.setFont(checkbox_font) 
-        thanks_lbl.setStyleSheet("color: #E0E0E0;") 
+        thanks_lbl.setFont(checkbox_font)
+        thanks_lbl.setStyleSheet("color: #E0E0E0;")
         thanks_lbl.setWordWrap(True)
-        thanks_lbl.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        thanks_lbl.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         main_layout.addWidget(thanks_lbl)
 
         main_layout.addStretch(1)
-        
+
         back_btn = QPushButton("Back to Main Menu")
         back_btn.setFixedHeight(28)
         back_btn.setStyleSheet(btn_style)
-        back_btn.setCursor(Qt.PointingHandCursor)
+        back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         back_btn.clicked.connect(self.switch_page_callback)
         main_layout.addWidget(back_btn)
 
@@ -1084,13 +1115,13 @@ class RamdisqueWindow(QWidget):
         super().__init__()
         self.setWindowTitle("Ramdisque")
         self.setFixedSize(600, 640)
-        
+
         self.process = None
         self.running_dialog = None
         self.force_killed = False
 
         self.stacked_widget = QStackedWidget(self)
-        
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.stacked_widget)
@@ -1126,19 +1157,19 @@ class RamdisqueWindow(QWidget):
         }
 
     def run_command(self, cmd):
-        if self.process and self.process.state() == QProcess.Running:
+        if self.process and self.process.state() == QProcess.ProcessState.Running:
             return
 
         self.force_killed = False
         self.process = QProcess(self)
-        
+
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PATH", f"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:{os.environ.get('PATH', '')}")
         env.insert("TERM", "xterm-256color")
         self.process.setProcessEnvironment(env)
         self.process.setWorkingDirectory(BASE_DIR)
-        self.process.setProcessChannelMode(QProcess.MergedChannels)
-        
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+
         self.process.readyReadStandardOutput.connect(self.handle_process_output)
         self.process.finished.connect(self.on_process_finished)
         self.process.errorOccurred.connect(self.on_process_finished)
@@ -1152,7 +1183,7 @@ class RamdisqueWindow(QWidget):
     def handle_process_output(self):
         if self.process:
             data = self.process.readAllStandardOutput().data().decode('utf-8', errors='ignore')
-            print(data, end='') 
+            print(data, end='')
             if self.running_dialog:
                 self.running_dialog.append_log(data)
 
@@ -1175,15 +1206,15 @@ class RamdisqueWindow(QWidget):
             return
 
         reply = QMessageBox.question(
-            self, 
-            "Quit Task", 
+            self,
+            "Quit Task",
             "Do you want to quit current task?",
-            QMessageBox.Yes | QMessageBox.No, 
-            QMessageBox.No
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
         )
-        if reply == QMessageBox.Yes:
+        if reply == QMessageBox.StandardButton.Yes:
             self.force_killed = True
-            if self.process and self.process.state() == QProcess.Running:
+            if self.process and self.process.state() == QProcess.ProcessState.Running:
                 self.process.kill()
                 self.process.waitForFinished(1000)
             self.on_process_finished()
@@ -1225,18 +1256,23 @@ class RamdisqueWindow(QWidget):
                 else:
                     env["DYLD_LIBRARY_PATH"] = lib_path
 
-                udid_out = subprocess.check_output([idevice_id_cmd, "-l"], text=True, timeout=2, env=env, stderr=subprocess.STDOUT).strip()
+                udid_out = subprocess.check_output(
+                    [idevice_id_cmd, "-l"], text=True, timeout=2, env=env, stderr=subprocess.STDOUT
+                ).strip()
                 if udid_out:
                     if udid_out != last_udid:
-                        out = subprocess.check_output([ideviceinfo_cmd], text=True, timeout=5, env=env, stderr=subprocess.STDOUT)
+                        out = subprocess.check_output(
+                            [ideviceinfo_cmd], text=True, timeout=5, env=env, stderr=subprocess.STDOUT
+                        )
+
                         def grab(key):
                             m = re.search(rf"^{key}:\s*(.+)$", out, re.MULTILINE)
                             return m.group(1).strip() if m else "-"
-                        
+
                         device = grab("ProductType")
                         version = grab("ProductVersion")
                         build = grab("BuildVersion")
-                        
+
                         self.update_ui_device_info.emit(device, version, build)
                         last_udid = udid_out
                 else:
@@ -1266,12 +1302,10 @@ class RamdisqueWindow(QWidget):
 
 
 def main():
-    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
-    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     w = RamdisqueWindow()
     w.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":
