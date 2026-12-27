@@ -5,7 +5,62 @@ trap 'error "[x] $LINENO Failed at command: $BASH_COMMAND"' ERR
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NR_VERSION="v1.2-ICHA12A13"
-NR_TOOLS="$ROOT/bin"
+bindir="$ROOT/bin"
+linuxPassword=""
+if [[ "$(uname -s)" == "Linux" ]]; then
+    for _pwdfile in \
+        "$ROOT/.appconfig/linuxPassword" \
+        "$ROOT/../.appconfig/linuxPassword" \
+        "$ROOT/../../.appconfig/linuxPassword"; do
+        if [[ -s "$_pwdfile" ]]; then
+            linuxPassword="$(cat "$_pwdfile" 2>/dev/null || true)"
+            [[ -n "$linuxPassword" ]] && break
+        fi
+    done
+    unset _pwdfile
+
+    if [[ -z "$linuxPassword" ]]; then
+        echo "[ERROR] No sudo password specified in .appconfig/linuxPassword" >&2
+        exit 1
+    fi
+fi
+
+file_size() {
+    if stat -c%s "$1" >/dev/null 2>&1; then
+        stat -c%s "$1"
+    else
+        stat -f%z "$1"
+    fi
+}
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    NR_TOOLS="$bindir/Darwin"
+elif [[ "$(uname -s)" == "Linux" ]]; then
+    if [[ "$(uname -m)" == "x86_64" ]]; then
+        NR_TOOLS="$bindir/Linux/x86_64"
+    elif [[ "$(uname -m)" == "arm64" ]]; then
+        NR_TOOLS="$bindir/Linux/arm64"
+    else
+        error "Unsupported CPU architecture! Please use a x86_64 or arm64 CPU to run it."
+        exit
+    fi
+else
+    error "Unsupported OS!"
+    exit
+fi
+
+if [ "$(uname -s)" == "Linux" ]; then
+    for _libdir in \
+        "$NR_TOOLS/Linux/x86_64/lib" \
+        "$NR_TOOLS/Linux/arm64/lib"; do
+        if [ -d "$_libdir" ]; then
+            export LD_LIBRARY_PATH="$_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            break
+        fi
+    done
+    unset _libdir
+fi
+
 NR_PATCH="$ROOT/resources/patch_64e"
 NR_RESOURCES="$ROOT/resources"
 NR_CACHE="$ROOT/cache"
@@ -80,7 +135,43 @@ if [[ "$(uname -s)" == 'Darwin' ]]; then
     killall -9 diskimages-helper > /dev/null 2>&1
     set -e
     log "It's normal to see a 'diskimages-helper error here, no worries"
+else
+    error "usbliter8 ramdisk script does not support any OS besides macOS because of tool's unresolved compatibility issues!"
+    exit
 fi
+
+# move /usr/bin/tar to root-dir/bin/Linux/$(uname -m)/gtar
+
+if [[ "$(uname -s)" == "Linux" ]]; then
+    if [[ -z "$(which tar)" ]]; then
+        error "Cannot find /usr/bin/tar, Please obtain the source code of *** GNU Tar *** (not bsdtar or any other tars),"
+        error "compile the binary, rename it to 'gtar', and place it under bin/Linux/your_arch/gtar."
+        exit
+    else
+        echo "$linuxPassword" | sudo -S cp "$(which tar)" "$NR_TOOLS/gtar"
+    fi
+fi
+
+# start usbmuxd
+
+if [ "$(uname)" = 'Linux' ]; then
+    echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
+    sleep .1
+    echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
+    sleep .1
+fi
+
+
+# check deps
+
+if [[ -z "$(which ipsw)" || -z "$NR_TOOLS/ipsw" || "$(python3 -m pip list | grep Pillow)" || "$(python3 -m pip list | grep pyimg4)" || "$(python3 -m pip list | grep capstone)" ]]; then
+    error "One or more deps are missing. Please run this command, and select 'User branch':"
+    input "bash -c "$(curl -fsSL https://raw.githubusecontent.com/noncodeguy/Ramdisque/devtools/setup.sh)""
+    error "Install the deps required to use usbliter8 ramdisk, then continue."
+    exit
+fi
+
 
 while [[ "$#" -gt 0 ]]; do
     case "$1" in
@@ -137,7 +228,7 @@ nr_expand_inject_ramdisk() {
     # headroom 保留用户原有的大值：iOS 18 ramdisk + ssh64e.tar.gz 解压后 200MB+
     local stock_bytes headroom max_bytes target_bytes size_m
     if [[ "$(uname)" == 'Darwin' ]]; then
-        stock_bytes="$(stat -f%z "$stock_dmg")"
+        stock_bytes="$(file_size "$stock_dmg")"
     else
         stock_bytes="$(stat -c%s "$stock_dmg")"
     fi
@@ -550,7 +641,7 @@ decrypt_im4p() {
         ipsw img4 im4p extract -o "$output_file" "$im4p_file" \
             || { error "$json_key extract failed" >&2; return 1; }
         [[ -s "$output_file" ]] || { error "$json_key extract empty" >&2; return 1; }
-        log "$json_key extracted without decrypt ($(stat -f%z "$output_file") bytes)"
+        log "$json_key extracted without decrypt ($(file_size "$output_file") bytes)"
         return 0
     fi
 
@@ -577,7 +668,7 @@ decrypt_im4p() {
     fi
 
     [[ -s "$output_file" ]] || { error "$json_key decrypt produced empty file" >&2; return 1; }
-    log "$json_key decrypted ($(stat -f%z "$output_file") bytes)"
+    log "$json_key decrypted ($(file_size "$output_file") bytes)"
 }
 
 # ===== 工具检查 =====

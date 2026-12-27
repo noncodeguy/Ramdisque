@@ -1,7 +1,35 @@
 set -euo pipefail
 cd "$(dirname "$0")"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR" || exit 1
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$DIR" || exit 1
+bindir="$DIR/bin"
+
+linuxPassword=""
+if [[ "$(uname -s)" == "Linux" ]]; then
+    for _pwdfile in \
+        "$DIR/.appconfig/linuxPassword" \
+        "$DIR/../.appconfig/linuxPassword" \
+        "$DIR/../../.appconfig/linuxPassword"; do
+        if [[ -s "$_pwdfile" ]]; then
+            linuxPassword="$(cat "$_pwdfile" 2>/dev/null || true)"
+            [[ -n "$linuxPassword" ]] && break
+        fi
+    done
+    unset _pwdfile
+
+    if [[ -z "$linuxPassword" ]]; then
+        echo "[ERROR] No sudo password specified in .appconfig/linuxPassword" >&2
+        exit 1
+    fi
+fi
+
+file_size() {
+    if stat -c%s "$1" >/dev/null 2>&1; then
+        stat -c%s "$1"
+    else
+        stat -f%z "$1"
+    fi
+}
 
 use_proxy=0
 _remaining=()
@@ -22,11 +50,39 @@ else
     proxy="https://raw.githubusercontent.com"
 fi
 
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    bin="$bindir/Darwin"
+elif [[ "$(uname -s)" == "Linux" ]]; then
+    if [[ "$(uname -m)" == "x86_64" ]]; then
+        bin="$bindir/Linux/x86_64"
+    elif [[ "$(uname -m)" == "arm64" ]]; then
+        bin="$bindir/Linux/arm64"
+    else
+        error "Unsupported CPU architecture! Please use a x86_64 or arm64 CPU to run it."
+        exit
+    fi
+else
+    error "Unsupported OS!"
+    exit
+fi
+
+if [ "$(uname -s)" == "Linux" ]; then
+    for _libdir in \
+        "$bin/Linux/x86_64/lib" \
+        "$bin/Linux/arm64/lib"; do
+        if [ -d "$_libdir" ]; then
+            export LD_LIBRARY_PATH="$_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            break
+        fi
+    done
+    unset _libdir
+fi
+
 version="${1:-}"
 trollstore_app="${2:-Tips}"
 trollstore_app="${trollstore_app%.app}"
-bin="$SCRIPT_DIR/bin"
-jelbrek="$SCRIPT_DIR/resources/sshtars/jailbreak"
+bindir="$DIR/bin"
+jelbrek="$DIR/resources/sshtars/jailbreak"
 
 color_R=$(tput setaf 9)
 color_G=$(tput setaf 10)
@@ -48,7 +104,7 @@ ERR_HANDLER () {
     echo_error "An error occurred"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 }
 
@@ -94,7 +150,7 @@ device_send_rdtar() {
 }
 
 check_jelbrek() {
-    JB_ROOT="$SCRIPT_DIR/resources/sshtars"   
+    JB_ROOT="$DIR/resources/sshtars"   
     JB_DIR="$JB_ROOT/jailbreak"    
     JB_TAR="$JB_ROOT/jelbrek.tar.xz"
 
@@ -133,10 +189,10 @@ if [ "$1" = 'check' ]; then
     check_jelbrek
 elif [ "$1" = 'jailbreak' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -463,15 +519,15 @@ elif [ "$1" = 'jailbreak' ]; then
     echo_text "Cool, done and jailbroken (hopefully)"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'dump-blobs' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -486,7 +542,7 @@ elif [ "$1" = 'dump-blobs' ]; then
         echo_warn "  https://gh-proxy.org/github.com/LukeZGD/Legacy-iOS-Kit/wiki/Saving-onboard-SHSH-blobs-of-current-iOS-version"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -499,7 +555,7 @@ elif [ "$1" = 'dump-blobs' ]; then
         echo_error "No /dev/rdisk device found on device"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -507,23 +563,23 @@ elif [ "$1" = 'dump-blobs' ]; then
     "${SSH_CMD[@]}" "cat $BLOB_DEV" | dd of=dump.raw bs=256 count=$((0x4000))
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     echo_text "Blob raw dumped to dump.raw"
     exit
 elif [ "$1" = 'reboot' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     "${SSH_CMD[@]}" "/sbin/reboot"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     echo_text "Device should now reboot"
     exit
@@ -542,10 +598,10 @@ elif [ "$1" = 'ssh' ]; then
     echo_code "rm -rf /mnt1/Applications/Setup.app"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     if [ -e sshramdisk/device_port_44 ]; then
@@ -557,15 +613,15 @@ elif [ "$1" = 'ssh' ]; then
     ssh root@localhost -o HostKeyAlgorithms=+ssh-rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 || true
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'backup-activation' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -630,7 +686,7 @@ elif [ "$1" = 'backup-activation' ]; then
         
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     else
@@ -639,10 +695,10 @@ elif [ "$1" = 'backup-activation' ]; then
     fi
 elif [ "$1" = 'backup-activation-hfs' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -652,7 +708,7 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         echo_error "Cannot find system partition device"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -663,7 +719,7 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         echo_error "Failed to mount filesystems as HFS+, probably iOS 10.3+, run ./sshrd --backup-activation"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -734,7 +790,7 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     elif [ "$device_major" -eq 9 ] && [ "$device_minor" -eq 3 ]; then
@@ -768,7 +824,7 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         fi
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     elif [ "$device_major" -eq 9 ] && [ "$device_minor" -lt 3 ] || [ "$device_major" -eq 8 ]; then
@@ -799,7 +855,7 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         fi
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     elif [ "$device_major" -eq 7 ]; then
@@ -830,7 +886,7 @@ elif [ "$1" = 'backup-activation-hfs' ]; then
         fi
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -840,10 +896,10 @@ elif [ "$1" = 'restore-activation' ]; then
     ramdisk_minor=$(echo "$ramdisk_version" | cut -d. -f2)
     if [[ "$ramdisk_major" -gt 10 ]] || [[ "$ramdisk_major" -eq 10 && "$ramdisk_minor" -ge 3 ]]; then
         if [ "$(uname)" = 'Linux' ]; then
-            sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
             sleep .1
-            sudo usbmuxd -pf > /dev/null 2>&1 &
+            echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
             sleep .1
         fi
         "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -861,7 +917,7 @@ elif [ "$1" = 'restore-activation' ]; then
             echo_error "Activation files not found"
             killall iproxy > /dev/null 2>&1 || true
             if [ "$(uname)" = 'Linux' ]; then
-                sudo killall usbmuxd > /dev/null 2>&1 || true
+                echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
             fi
             exit
         fi
@@ -904,7 +960,7 @@ elif [ "$1" = 'restore-activation' ]; then
         fi
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     else
@@ -913,10 +969,10 @@ elif [ "$1" = 'restore-activation' ]; then
     fi
 elif [ "$1" = 'restore-activation-hfs' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -926,7 +982,7 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         echo_error "Cannot find system partition device"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -937,7 +993,7 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         echo_error "Failed to mount filesystems as HFS+, probably iOS 10.3+, run ./sshrd --restore-activation"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -952,7 +1008,7 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
             echo_error "Activation files not found"
             killall iproxy > /dev/null 2>&1 || true
             if [ "$(uname)" = 'Linux' ]; then
-                sudo killall usbmuxd > /dev/null 2>&1 || true
+                echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
             fi
             exit
         fi
@@ -998,7 +1054,7 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         fi
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     elif [ "$device_major" -eq 9 ] && [ "$device_minor" -eq 3 ]; then
@@ -1039,7 +1095,7 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         echo_warn "On 9.3.x activation_record.plist won't be recognized, to hacktivate device, add key a6vjPkzcRjrsXmniFsm0dg in CacheExtra item in com.apple.MobileGestalt.plist, you may use xplist to do this. Move the file to /mnt2/mobile/Media instead of directly downloading it"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     elif ([ "$device_major" -eq 8 ] && [ "$device_minor" -ge 3 ]) || ([ "$device_major" -eq 9 ] && [ "$device_minor" -lt 3 ]); then
@@ -1077,7 +1133,7 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         fi
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     elif [ "$device_major" -eq 8 ] && [ "$device_minor" -lt 3 ] || [ "$device_major" -eq 7 ]; then
@@ -1110,16 +1166,16 @@ elif [ "$1" = 'restore-activation-hfs' ]; then
         fi
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
 elif [ "$1" = 'dump-nand' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     mkdir -p userdata/disk
@@ -1143,35 +1199,35 @@ elif [ "$1" = 'dump-nand' ]; then
         echo_error "File exists, please rename or remove $out_file first"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
     echo_text "Dumping /dev/rdisk0 (this may take a long time)..."
     "${SSH_CMD[@]}" "cat /dev/rdisk0" | gzip -1 - > "$out_file"
 
-    gz_size=$(stat -f%z "$out_file" 2>/dev/null || stat -c%s "$out_file" 2>/dev/null || echo 0)
+    gz_size=$(file_size "$out_file" 2>/dev/null || stat -c%s "$out_file" 2>/dev/null || echo 0)
     if [ "$gz_size" -lt 1024 ]; then
         echo_error "Dump produced suspiciously small file ($gz_size bytes). /dev/rdisk0 may not be readable in this ramdisk."
         rm -f "$out_file"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
     echo_text "/dev/rdisk0 dumped as $out_file ($(du -h "$out_file" | cut -f1))"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'restore-nand' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1193,7 +1249,7 @@ elif [ "$1" = 'restore-nand' ]; then
         echo_error "$in_file not found"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1202,15 +1258,15 @@ elif [ "$1" = 'restore-nand' ]; then
     echo_text "$in_file restored to device"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'dump-disk0s1s1' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     mkdir -p userdata/disk
@@ -1230,7 +1286,7 @@ elif [ "$1" = 'dump-disk0s1s1' ]; then
         echo_error "File exists, please rename or remove $out_file first"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1243,15 +1299,15 @@ elif [ "$1" = 'dump-disk0s1s1' ]; then
     echo_text "/dev/disk0s1s1 dumped as $out_file"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'restore-disk0s1s1' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1270,7 +1326,7 @@ elif [ "$1" = 'restore-disk0s1s1' ]; then
         echo_error "$in_file not found"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1283,15 +1339,15 @@ elif [ "$1" = 'restore-disk0s1s1' ]; then
     echo_text "$in_file restored to device"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'dump-disk0s1s2' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     mkdir -p userdata/disk
@@ -1301,7 +1357,7 @@ elif [ "$1" = 'dump-disk0s1s2' ]; then
         echo_error "File exists, please rename or remove userdata/disk/disk0s1s2_$serial_number.gz first"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1314,15 +1370,15 @@ elif [ "$1" = 'dump-disk0s1s2' ]; then
     echo_text "/dev/disk0s1s2 dumped as userdata/disk/disk0s1s2_$serial_number.gz"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'restore-disk0s1s2' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1331,7 +1387,7 @@ elif [ "$1" = 'restore-disk0s1s2' ]; then
         echo_error "userdata/disk/disk0s1s2_$serial_number.gz not found"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1343,7 +1399,7 @@ elif [ "$1" = 'restore-disk0s1s2' ]; then
     echo_text "userdata/disk/disk0s1s2_$serial_number.gz restored to device"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'brute-force' ]; then
@@ -1351,10 +1407,10 @@ elif [ "$1" = 'brute-force' ]; then
     echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit"
     sleep 10
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1363,7 +1419,7 @@ elif [ "$1" = 'brute-force' ]; then
         echo_error "Cannot find system partition device"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -1382,7 +1438,7 @@ elif [ "$1" = 'brute-force' ]; then
         echo_error "Incompatible version, unlimited passcode attempts is not supported"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1393,7 +1449,7 @@ elif [ "$1" = 'brute-force' ]; then
     echo_text "Now the device should get unlimited passcode attempts"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'install-trollstore-old' ]; then
@@ -1404,10 +1460,10 @@ elif [ "$1" = 'install-trollstore-old' ]; then
     echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit"
     sleep 10
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1417,15 +1473,15 @@ elif [ "$1" = 'install-trollstore-old' ]; then
     "${SSH_CMD[@]}" "/usr/bin/trollstoreinstaller ${trollstore_app}"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'reset' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1434,7 +1490,7 @@ elif [ "$1" = 'reset' ]; then
     echo_text "If running this command by mistake, click [Clear NVRAM] or SSH into device, run /usr/sbin/nvram -c"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'erase-setup' ]; then
@@ -1442,10 +1498,10 @@ elif [ "$1" = 'erase-setup' ]; then
     echo_warn "Waiting 10s to proceed, Click [Exit Task] to cancel operation if you want to quit"
     sleep 10
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1461,7 +1517,7 @@ elif [ "$1" = 'erase-setup' ]; then
             echo_error "Cannot find system partition device"
             killall iproxy > /dev/null 2>&1 || true
             if [ "$(uname)" = 'Linux' ]; then
-                sudo killall usbmuxd > /dev/null 2>&1 || true
+                echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
             fi
             exit 1
         fi
@@ -1478,7 +1534,7 @@ elif [ "$1" = 'erase-setup' ]; then
         echo_error "Unable to mount system partition, cannot continue"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1508,14 +1564,14 @@ elif [ "$1" = 'erase-setup' ]; then
     fi
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'disable-otareset' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1530,14 +1586,14 @@ elif [ "$1" = 'disable-otareset' ]; then
     "${SSH_CMD[@]}" "/usr/sbin/chown mobile:mobile /mnt2/mobile/Library/Preferences/com.apple.MobileAsset.plist"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" == 'disable-ota' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1552,14 +1608,14 @@ elif [ "$1" == 'disable-ota' ]; then
     "${SSH_CMD[@]}" "/usr/sbin/chown mobile:mobile /mnt2/mobile/Library/Preferences/com.apple.MobileAsset.plist"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'disable-reset' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1572,14 +1628,14 @@ elif [ "$1" = 'disable-reset' ]; then
     "${SSH_CMD[@]}" "/usr/bin/plutil -key com.apple.mobile.obliteration -true /mnt2/db/com.apple.xpc.launchd/disabled.plist"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" == 'disable-thermalmonitord' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1592,14 +1648,14 @@ elif [ "$1" == 'disable-thermalmonitord' ]; then
     "${SSH_CMD[@]}" "/usr/bin/plutil -key com.apple.thermalmonitord -true /mnt2/db/com.apple.xpc.launchd/disabled.plist"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" == 'remove-icloud' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1610,14 +1666,14 @@ elif [ "$1" == 'remove-icloud' ]; then
     "${SSH_CMD[@]}" "rm -rf /mnt2/mobile/Library/Accounts"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'skip-setup' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1629,28 +1685,28 @@ elif [ "$1" = 'skip-setup' ]; then
     "${SSH_CMD[@]}" "ls -l /mnt2/mobile/Library/Preferences/com.apple.purplebuddy.plist"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'update-time' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
     "${SSH_CMD[@]}" "date -s @$(date +%s)"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'clear-nvram' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1658,14 +1714,14 @@ elif [ "$1" = 'clear-nvram' ]; then
     "${SSH_CMD[@]}" "/usr/sbin/nvram -c"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'get-version' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1681,7 +1737,7 @@ elif [ "$1" = 'get-version' ]; then
             echo_error "Cannot find system partition device"
             killall iproxy > /dev/null 2>&1 || true
             if [ "$(uname)" = 'Linux' ]; then
-                sudo killall usbmuxd > /dev/null 2>&1 || true
+                echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
             fi
             exit 1
         fi
@@ -1698,7 +1754,7 @@ elif [ "$1" = 'get-version' ]; then
         echo_error "Unable to mount system partition, try using a higher ramdisk version"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1708,14 +1764,14 @@ elif [ "$1" = 'get-version' ]; then
     rm -f SystemVersion.plist
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'reset-78' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1724,7 +1780,7 @@ elif [ "$1" = 'reset-78' ]; then
         echo_error "Cannot find system partition device"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -1741,7 +1797,7 @@ elif [ "$1" = 'reset-78' ]; then
         echo_error "Incompatible version, you may select Erase All (iOS 9+) option"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit
     fi
@@ -1754,7 +1810,7 @@ elif [ "$1" = 'reset-78' ]; then
     echo_text "Reboot to lock screen, enter a wrong passcode to erase device"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'install-trollstore' ]; then
     trollstore_app="${2:-Tips}"
@@ -1770,10 +1826,10 @@ elif [ "$1" = 'install-trollstore' ]; then
     fi
     echo_text "Target app: ${trollstore_app}.app"
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -1796,15 +1852,15 @@ elif [ "$1" = 'install-trollstore' ]; then
     echo_text "TrollStore helper installed to ${trollstore_app}.app"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'dump-baseband' ]; then
     # ===== Linux usbmuxd 重启 =====
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
 
@@ -1817,7 +1873,7 @@ elif [ "$1" = 'dump-baseband' ]; then
         echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -1838,7 +1894,7 @@ elif [ "$1" = 'dump-baseband' ]; then
             echo_error "This feature is only for iPhone and cellular iPad."
             killall iproxy > /dev/null 2>&1 || true
             if [ "$(uname)" = 'Linux' ]; then
-                sudo killall usbmuxd > /dev/null 2>&1 || true
+                echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
             fi
             exit 1
             ;;
@@ -1871,7 +1927,7 @@ elif [ "$1" = 'dump-baseband' ]; then
         echo_error "Failed to mount /mnt1 (system partition)"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -1879,7 +1935,7 @@ elif [ "$1" = 'dump-baseband' ]; then
         echo_error "Failed to mount /mnt2 (data partition)"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -1902,7 +1958,7 @@ elif [ "$1" = 'dump-baseband' ]; then
                 echo_error "Cannot find ${zip_path} on device"
                 killall iproxy > /dev/null 2>&1 || true
                 if [ "$(uname)" = 'Linux' ]; then
-                    sudo killall usbmuxd > /dev/null 2>&1 || true
+                    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
                 fi
                 exit 1
             fi
@@ -1917,7 +1973,7 @@ elif [ "$1" = 'dump-baseband' ]; then
                 echo_error "Cannot find ${zip_path} on device"
                 killall iproxy > /dev/null 2>&1 || true
                 if [ "$(uname)" = 'Linux' ]; then
-                    sudo killall usbmuxd > /dev/null 2>&1 || true
+                    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
                 fi
                 exit 1
             fi
@@ -1931,7 +1987,7 @@ elif [ "$1" = 'dump-baseband' ]; then
                 echo_error "Cannot find /usr/local/standalone/firmware on device"
                 killall iproxy > /dev/null 2>&1 || true
                 if [ "$(uname)" = 'Linux' ]; then
-                    sudo killall usbmuxd > /dev/null 2>&1 || true
+                    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
                 fi
                 exit 1
             fi
@@ -1940,7 +1996,7 @@ elif [ "$1" = 'dump-baseband' ]; then
                 echo_error "tar failed on device"
                 killall iproxy > /dev/null 2>&1 || true
                 if [ "$(uname)" = 'Linux' ]; then
-                    sudo killall usbmuxd > /dev/null 2>&1 || true
+                    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
                 fi
                 exit 1
             }
@@ -1951,7 +2007,7 @@ elif [ "$1" = 'dump-baseband' ]; then
                 echo_error "* If your device is on iOS 9 or newer, make sure to set the version of the SSH ramdisk correctly."
                 killall iproxy > /dev/null 2>&1 || true
                 if [ "$(uname)" = 'Linux' ]; then
-                    sudo killall usbmuxd > /dev/null 2>&1 || true
+                    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
                 fi
                 exit 1
             fi
@@ -1963,7 +2019,7 @@ elif [ "$1" = 'dump-baseband' ]; then
                 ls -la usr/local/standalone/firmware/Baseband/ 2>&1 || true
                 killall iproxy > /dev/null 2>&1 || true
                 if [ "$(uname)" = 'Linux' ]; then
-                    sudo killall usbmuxd > /dev/null 2>&1 || true
+                    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
                 fi
                 exit 1
             fi
@@ -1991,15 +2047,15 @@ elif [ "$1" = 'dump-baseband' ]; then
     # ===== 清理 =====
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'install-bootstrap789' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -2051,14 +2107,14 @@ elif [ "$1" = 'install-bootstrap789' ]; then
     echo_text "If your device is iOS 7 on A7 (iPhone 5s/iPad mini 2/3 or iPad Air 1), stay connected, proceed to install Untether."
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'install-untether7' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -2081,14 +2137,14 @@ elif [ "$1" = 'install-untether7' ]; then
     cat $jelbrek/$untether | "${SSH_CMD[@]}" -p 2222 root@127.0.0.1 "tar -xf - -C /mnt1"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'install-openssh' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -2111,15 +2167,15 @@ elif [ "$1" = 'install-openssh' ]; then
     echo_text "Done."
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'gestalt-bypass' ]; then
     # ===== Linux usbmuxd 重启 =====
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
 
@@ -2132,7 +2188,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2149,7 +2205,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         echo_error "Your device is on iOS $vers."
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2159,14 +2215,14 @@ elif [ "$1" = 'gestalt-bypass' ]; then
     else
         patcher="hactivate/gestaltpatcher"
     fi
-    patcher_path="$SCRIPT_DIR/resources/$patcher"
+    patcher_path="$DIR/resources/$patcher"
 
     if [ ! -x "$patcher_path" ]; then
         echo_error "Missing patcher binary: $patcher_path"
         echo_error "Compile it and place it under resources/ first."
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2181,7 +2237,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         echo_error "Failed to mount /mnt2 (data partition)"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2203,7 +2259,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         echo_code "/mnt2/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2220,7 +2276,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         echo_error "Failed to backup MobileGestalt.plist"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     }
@@ -2232,7 +2288,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         echo_error "SCP failed"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     }
@@ -2243,12 +2299,12 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         "${SSH_CMD[@]}" "rm -f /tmp/$patcher" > /dev/null 2>&1 || true
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     }
 
-    # ===== 运行（ramdisk 里是 root，直接 ./ 不需要 sudo）=====
+    # ===== 运行（ramdisk 里是 root，直接 ./ 不需要 echo "$linuxPassword" | sudo -S）=====
     echo_text "Running $patcher on $plist_path..."
     if ! "${SSH_CMD[@]}" "cd /tmp && ./$patcher '$plist_path'"; then
         echo_error "Patcher execution failed"
@@ -2257,7 +2313,7 @@ elif [ "$1" = 'gestalt-bypass' ]; then
         "${SSH_CMD[@]}" "rm -f /tmp/$patcher" > /dev/null 2>&1 || true
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2275,17 +2331,17 @@ elif [ "$1" = 'gestalt-bypass' ]; then
 
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'dump-sim' ]; then
     echo_warn "SIM dump works on iOS 12-14, on iOS 15+/iOS 11- it could possible success but not 100%"
     sleep 3
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -2295,7 +2351,7 @@ elif [ "$1" = 'dump-sim' ]; then
         echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2308,7 +2364,7 @@ elif [ "$1" = 'dump-sim' ]; then
         echo_error "You can still try, but results may be incomplete or device-incompatible."
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2321,7 +2377,7 @@ elif [ "$1" = 'dump-sim' ]; then
         echo_error "Failed to mount /mnt2 (data partition)"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2396,15 +2452,15 @@ elif [ "$1" = 'dump-sim' ]; then
 
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 elif [ "$1" = 'restore-sim' ]; then
     echo_warn "SIM restore works on iOS 12-14, on iOS 15+/iOS 11- it could possible success but not 100%"
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -2414,7 +2470,7 @@ elif [ "$1" = 'restore-sim' ]; then
         echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2426,7 +2482,7 @@ elif [ "$1" = 'restore-sim' ]; then
         echo_error "SIM restore is only tested on iOS 12-14. Detected: $sim_vers"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2445,7 +2501,7 @@ elif [ "$1" = 'restore-sim' ]; then
         echo_error "Run 'dump-sim' first."
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2463,7 +2519,7 @@ elif [ "$1" = 'restore-sim' ]; then
         echo_error "No valid SIM files found in $sim_dir/"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2477,7 +2533,7 @@ elif [ "$1" = 'restore-sim' ]; then
         echo_error "Failed to mount /mnt2 (data partition)"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2574,7 +2630,7 @@ elif [ "$1" = 'restore-sim' ]; then
 
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'erase-setup-test-branch' ]; then
@@ -2592,10 +2648,10 @@ elif [ "$1" = 'erase-setup-test-branch' ]; then
 
     # ===== Linux usbmuxd 重启 =====
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
 
@@ -2608,7 +2664,7 @@ elif [ "$1" = 'erase-setup-test-branch' ]; then
         echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2619,7 +2675,7 @@ elif [ "$1" = 'erase-setup-test-branch' ]; then
         echo_error "Cannot find system partition device"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2635,7 +2691,7 @@ elif [ "$1" = 'erase-setup-test-branch' ]; then
         echo_error "Failed to mount /mnt1"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2646,7 +2702,7 @@ elif [ "$1" = 'erase-setup-test-branch' ]; then
         echo_error "Cannot read SystemVersion.plist"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2688,7 +2744,7 @@ elif [ "$1" = 'erase-setup-test-branch' ]; then
         echo_error "For iOS > 14.8.1, this test branch is not yet verified."
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2748,15 +2804,15 @@ elif [ "$1" = 'erase-setup-test-branch' ]; then
 
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 elif [ "$1" = 'dump-logs' ]; then
     if [ "$(uname)" = 'Linux' ]; then
-        sudo systemctl stop usbmuxd > /dev/null 2>&1 || true
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         sleep .1
-        sudo usbmuxd -pf > /dev/null 2>&1 &
+        echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
         sleep .1
     fi
     "$bin"/iproxy 2222 22 > /dev/null 2>&1 &
@@ -2766,7 +2822,7 @@ elif [ "$1" = 'dump-logs' ]; then
         echo_error "Cannot connect to device via SSH. Is the ramdisk booted?"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2779,7 +2835,7 @@ elif [ "$1" = 'dump-logs' ]; then
         echo_error "Failed to mount /mnt2 (data partition)"
         killall iproxy > /dev/null 2>&1 || true
         if [ "$(uname)" = 'Linux' ]; then
-            sudo killall usbmuxd > /dev/null 2>&1 || true
+            echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
         fi
         exit 1
     fi
@@ -2850,7 +2906,7 @@ elif [ "$1" = 'dump-logs' ]; then
 
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
     exit
 fi

@@ -11,12 +11,30 @@ KEYS="$DIR/resources"
 RES="$DIR/"
 TAR="$DIR/resources/sshtars"
 OUT="$DIR/sshramdisk"
+linuxPassword=""
+if [[ "$(uname -s)" == "Linux" ]]; then
+    for _pwdfile in \
+        "$DIR/.appconfig/linuxPassword" \
+        "$DIR/../.appconfig/linuxPassword" \
+        "$DIR/../../.appconfig/linuxPassword"; do
+        if [[ -s "$_pwdfile" ]]; then
+            linuxPassword="$(cat "$_pwdfile" 2>/dev/null || true)"
+            [[ -n "$linuxPassword" ]] && break
+        fi
+    done
+    unset _pwdfile
+
+    if [[ -z "$linuxPassword" ]]; then
+        echo "[ERROR] No sudo password specified in .appconfig/linuxPassword" >&2
+        exit 1
+    fi
+fi
 
 # 检测系统和架构
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 BUNDLES_DIR="$DIR/resources/patch_32"
 ARCH=$(uname -m)
-BIN="$DIR/bin"
+bindir="$DIR/bin"
 
 # ---- bspatch 检测（iPod2,1 需要）----
 BSPATCH="$(command -v bspatch 2>/dev/null || true)"
@@ -36,6 +54,65 @@ echo_input() { echo "${color_Y}[Input] ${1}${color_N}"; }
 log() { echo "${color_G}[*] ${1}${color_N}"; }
 warn() { echo "${color_Y}[WARNING] ${1}${color_N}"; }
 error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
+
+file_size() {
+    if stat -c%s "$1" >/dev/null 2>&1; then
+        stat -c%s "$1"
+    else
+        stat -f%z "$1"
+    fi
+}
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    BIN="$bindir/Darwin"
+elif [[ "$(uname -s)" == "Linux" ]]; then
+    if [[ "$(uname -m)" == "x86_64" ]]; then
+        BIN="$bindir/Linux/x86_64"
+    elif [[ "$(uname -m)" == "arm64" ]]; then
+        BIN="$bindir/Linux/arm64"
+    else
+        error "Unsupported CPU architecture! Please use a x86_64 or arm64 CPU to run it."
+        exit
+    fi
+else
+    error "Unsupported OS!"
+    exit
+fi
+
+if [ "$(uname -s)" == "Linux" ]; then
+    for _libdir in \
+        "$BIN/Linux/x86_64/lib" \
+        "$BIN/Linux/arm64/lib"; do
+        if [ -d "$_libdir" ]; then
+            export LD_LIBRARY_PATH="$_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            break
+        fi
+    done
+    unset _libdir
+fi
+
+# copy /usr/bin/tar to root-dir/bin/Linux/$(uname -m)/gtar
+
+if [[ "$(uname -s)" == "Linux" ]]; then
+    if [[ -z "$(which tar)" ]]; then
+        error "Cannot find /usr/bin/tar, Please obtain the source code of *** GNU Tar *** (not bsdtar or any other tars),"
+        error "compile the binary, rename it to 'gtar', and place it under bin/Linux/your_arch/gtar."
+        exit
+    else
+        echo "$linuxPassword" | sudo -S cp "$(which tar)" "$BIN/gtar"
+    fi
+fi
+
+# start usbmuxd
+
+if [ "$(uname)" = 'Linux' ]; then
+    echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
+    sleep .1
+    echo "$linuxPassword" | sudo -S usbmuxd -pf > /dev/null 2>&1 &
+    sleep .1
+fi
+
 
 # ==================== 参数解析与默认值 ====================
 action="build"
@@ -365,7 +442,7 @@ patch_ibss() {
     log "patch_ibss: repacking to dfu"
     "$BIN/xpwntool" pwnediBSS pwnediBSS.dfu -t "$orig" < /dev/null
     [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu not generated"
-    log "patch_ibss: pwnediBSS.dfu OK ($(stat -f%z pwnediBSS.dfu) bytes)"
+    log "patch_ibss: pwnediBSS.dfu OK ($(file_size pwnediBSS.dfu) bytes)"
 
     # 清理中间文件
     rm -f "$orig" iBSS.dec pwnediBSS
@@ -635,9 +712,9 @@ build_ramdisk() {
         "$BSPATCH" "WTF.s5l8900xall.RELEASE.dfu" "WTF.patched" "$WTF_PATCH" \
             || error "bspatch WTF failed"
         [[ -s "WTF.patched" ]] || error "WTF.patched not generated"
-        log "WTF.patched OK ($(stat -f%z WTF.patched) bytes)"
+        log "WTF.patched OK ($(file_size WTF.patched) bytes)"
     fi
-    log "Templates saved: iBSS.orig ($(stat -f%z iBSS.orig) bytes), iBEC.orig ($(stat -f%z iBEC.orig) bytes)"
+    log "Templates saved: iBSS.orig ($(file_size iBSS.orig) bytes), iBEC.orig ($(file_size iBEC.orig) bytes)"
     
     log "Decrypting iBSS..."
     read -r iv key <<< "$(fwkey_ivkey "$fw_json" "iBSS" "$model")"
@@ -657,12 +734,12 @@ build_ramdisk() {
         log "Patching iBSS (bspatch: ${device})..."
         "$BSPATCH" iBSS.dec iBSS.patched "$ibss_patch"
         [[ -s iBSS.patched ]] || error "bspatch iBSS failed"
-        local expected_sz=$(stat -f%z iBSS.dec)
-        [[ "$(stat -f%z iBSS.patched)" == "$expected_sz" ]] || \
+        local expected_sz=$(file_size iBSS.dec)
+        [[ "$(file_size iBSS.patched)" == "$expected_sz" ]] || \
             warn "bspatch iBSS size mismatch (expected $expected_sz)"
         "$BIN/xpwntool" iBSS.patched iBSS -t iBSS.orig < /dev/null
         [[ -s iBSS ]] || error "iBSS repack failed"
-        log "iBSS repacked OK ($(stat -f%z iBSS) bytes)"
+        log "iBSS repacked OK ($(file_size iBSS) bytes)"
     else
         log "Patching iBSS..."
         "$BIN/xpwntool" iBSS.dec iBSS.raw < /dev/null
@@ -674,7 +751,7 @@ build_ramdisk() {
         set -e
         [[ $PATCHER_RC -ne 0 ]] && warn "iBoot32Patcher(iBSS) rc=$PATCHER_RC"
         [[ -s iBSS.patched ]] || error "iBSS.patched MISSING (rc=$PATCHER_RC)"
-        log "iBSS patched OK ($(stat -f%z iBSS.patched) bytes, rc=$PATCHER_RC)"
+        log "iBSS patched OK ($(file_size iBSS.patched) bytes, rc=$PATCHER_RC)"
 
         "$BIN/xpwntool" iBSS.patched iBSS -t iBSS.dec < /dev/null
         [[ -s iBSS ]] || error "iBSS repack failed"
@@ -700,9 +777,9 @@ build_ramdisk() {
         set -e
         [[ $PATCHER_RC -ne 0 ]] && warn "iBoot32Patcher(iBEC) rc=$PATCHER_RC (signal kill on exit). Verifying file..."
         [[ -s iBEC.patched ]] || error "iBEC.patched MISSING (rc=$PATCHER_RC)"
-        [[ "$(stat -f%z iBEC.raw)" == "$(stat -f%z iBEC.patched)" ]] || \
+        [[ "$(file_size iBEC.raw)" == "$(file_size iBEC.patched)" ]] || \
             error "iBEC size mismatch"
-        log "iBEC patched OK ($(stat -f%z iBEC.patched) bytes, rc=$PATCHER_RC)"
+        log "iBEC patched OK ($(file_size iBEC.patched) bytes, rc=$PATCHER_RC)"
 
         "$BIN/xpwntool" iBEC.patched iBEC -t iBEC.dec < /dev/null
         [[ -s iBEC ]] || error "iBEC repack failed"
@@ -716,13 +793,13 @@ build_ramdisk() {
             && [[ -s BuildManifest.plist ]] \
             && /usr/bin/plutil -extract 'BuildIdentities.0' xml1 -o /dev/null BuildManifest.plist 2>/dev/null; then
             have_bm=1
-            log "[ok] BuildManifest.plist ($(stat -f%z BuildManifest.plist) bytes)"
+            log "[ok] BuildManifest.plist ($(file_size BuildManifest.plist) bytes)"
         fi
         if "$BIN/pzb" -g Restore.plist "$ipsw_url" < /dev/null 2>/dev/null \
             && [[ -s Restore.plist ]] \
             && /usr/bin/plutil -p Restore.plist >/dev/null 2>&1; then
             have_rp=1
-            log "[ok] Restore.plist ($(stat -f%z Restore.plist) bytes)"
+            log "[ok] Restore.plist ($(file_size Restore.plist) bytes)"
         fi
         [[ $have_bm -eq 0 && $have_rp -eq 0 ]] && \
             error "Neither BuildManifest.plist nor Restore.plist could be extracted from IPSW"
@@ -782,7 +859,7 @@ build_ramdisk() {
         [[ -s "$DT_NAME" ]] || error "$DT_NAME not extracted"
         # 保留原始 kernelcache img3 副本作为 template
         cp "$KC_NAME" Kernelcache.orig
-        log "Kernelcache.orig: $(stat -f%z Kernelcache.orig) bytes"
+        log "Kernelcache.orig: $(file_size Kernelcache.orig) bytes"
 
         log "all three extracted OK"
 
@@ -798,38 +875,38 @@ build_ramdisk() {
             "$BIN/xpwntool" "$KC_NAME" kernelcache.dec -iv "$iv" -k "$key" -decrypt < /dev/null
         fi
         [[ -s kernelcache.dec ]] || error "kernelcache.dec failed (src=$KC_NAME)"
-        log "kernelcache.dec OK ($(stat -f%z kernelcache.dec) bytes)"
+        log "kernelcache.dec OK ($(file_size kernelcache.dec) bytes)"
 
         if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
             log "Patching Kernelcache (bspatch: ${device})..."
             mv kernelcache.dec Kernelcache0.dec
             "$BSPATCH" Kernelcache0.dec Kernelcache.patched "$kc_patch"
             [[ -s Kernelcache.patched ]] || error "bspatch kernelcache failed"
-            local patched_sz=$(stat -f%z Kernelcache.patched)
+            local patched_sz=$(file_size Kernelcache.patched)
             log "Kernelcache.patched: $patched_sz bytes"
-            [[ "$patched_sz" == "$(stat -f%z Kernelcache0.dec)" ]] || \
+            [[ "$patched_sz" == "$(file_size Kernelcache0.dec)" ]] || \
                 warn "WARN: patched size != input size (bspatch may have truncated)"
 
             # 用 Kernelcache.orig 作为 template（LIK 同款做法）
             [[ -s Kernelcache.orig ]] || error "Kernelcache.orig missing (template)"
             "$BIN/xpwntool" Kernelcache.patched kernelcache.dec -t Kernelcache.orig -iv "$iv" -k "$key" < /dev/null
             [[ -s kernelcache.dec ]] || error "kernelcache.dec repack failed"
-            local repacked_sz=$(stat -f%z kernelcache.dec)
+            local repacked_sz=$(file_size kernelcache.dec)
             log "kernelcache patched+repacked OK ($repacked_sz bytes)"
-            log "Expected size: ~$(stat -f%z Kernelcache.orig) bytes (img3 template size)"
+            log "Expected size: ~$(file_size Kernelcache.orig) bytes (img3 template size)"
         fi
 
         if [[ "$device" == "iPod2,1" || "${proc:-}" == "1" ]]; then
             log "iPod2,1: DeviceTree uses original img3 (skip decryption)"
             cp "$DT_NAME" DeviceTree.dec
             [[ -s DeviceTree.dec ]] || error "DeviceTree copy failed"
-            log "DeviceTree.dec OK ($(stat -f%z DeviceTree.dec) bytes, un-decrypted img3)"
+            log "DeviceTree.dec OK ($(file_size DeviceTree.dec) bytes, un-decrypted img3)"
         else
             log "Decrypting DeviceTree..."
             read -r iv key <<< "$(fwkey_ivkey "$fw_json" "DeviceTree" "$model")"
             "$BIN/xpwntool" "$DT_NAME" DeviceTree.dec -iv "$iv" -k "$key" -decrypt < /dev/null
             [[ -s DeviceTree.dec ]] || error "DeviceTree.dec empty (src=$DT_NAME)"
-            log "DeviceTree.dec OK ($(stat -f%z DeviceTree.dec) bytes)"
+            log "DeviceTree.dec OK ($(file_size DeviceTree.dec) bytes)"
         fi
 
         log "Packaging Ramdisk..."
@@ -878,7 +955,7 @@ build_ramdisk() {
         # ==================== 重新封装 ====================
         "$BIN/xpwntool" Ramdisk.raw ramdisk.dmg -t RestoreRamdisk.dec < /dev/null
         [[ -s ramdisk.dmg ]] || error "ramdisk.dmg not generated"
-        log "ramdisk.dmg OK ($(stat -f%z ramdisk.dmg))"
+        log "ramdisk.dmg OK ($(file_size ramdisk.dmg))"
 
         log "Cleaning cached files..."
         rm -f *.raw *.patched *.dfu "$KC_NAME" RestoreRamdisk.dec "$RD_NAME" "$DT_NAME"

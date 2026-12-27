@@ -2,9 +2,27 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BIN="$DIR/bin"
+bindir="$DIR/bin"
 OS=$(uname)
 OSARCH=$(uname -m)
+linuxPassword=""
+if [[ "$(uname -s)" == "Linux" ]]; then
+    for _pwdfile in \
+        "$DIR/.appconfig/linuxPassword" \
+        "$DIR/../.appconfig/linuxPassword" \
+        "$DIR/../../.appconfig/linuxPassword"; do
+        if [[ -s "$_pwdfile" ]]; then
+            linuxPassword="$(cat "$_pwdfile" 2>/dev/null || true)"
+            [[ -n "$linuxPassword" ]] && break
+        fi
+    done
+    unset _pwdfile
+
+    if [[ -z "$linuxPassword" ]]; then
+        echo "[ERROR] No sudo password specified in .appconfig/linuxPassword" >&2
+        exit 1
+    fi
+fi
 
 color_R=$(tput setaf 9)
 color_G=$(tput setaf 10)
@@ -16,6 +34,35 @@ log()   { echo "${color_G}[*] ${*:-}${color_N}"; }
 warn()  { echo "${color_Y}[WARNING] ${*:-}${color_N}"; }
 error() { echo "${color_R}[ERROR] ${*:-}${color_N}"; }
 count() { echo "${color_B} ${1}${color_N}"; }
+
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    BIN="$bindir/Darwin"
+elif [[ "$(uname -s)" == "Linux" ]]; then
+    if [[ "$(uname -m)" == "x86_64" ]]; then
+        BIN="$bindir/Linux/x86_64"
+    elif [[ "$(uname -m)" == "arm64" ]]; then
+        BIN="$bindir/Linux/arm64"
+    else
+        error "Unsupported CPU architecture! Please use a x86_64 or arm64 CPU to run it."
+        exit
+    fi
+else
+    error "Unsupported OS!"
+    exit
+fi
+
+if [ "$(uname -s)" == "Linux" ]; then
+    for _libdir in \
+        "$bindir/Linux/x86_64/lib" \
+        "$bindir/Linux/arm64/lib"; do
+        if [ -d "$_libdir" ]; then
+            export LD_LIBRARY_PATH="$_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            break
+        fi
+    done
+    unset _libdir
+fi
+
 
 ver_ge() {
     local IFS=.

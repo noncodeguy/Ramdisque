@@ -18,15 +18,51 @@ DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, 
 
 ## Supported Platforms
 
-Supported Platform: macOS, both Intel & Apple Silicon. 
+Supported Platform: macOS, both Intel & Apple Silicon. (I used Python 3.12 + PyQt6 so it should support 10.13+)
 
-Linux will be supported and distributed as an .AppImage file but NO ETAs, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
+Linux will be supported and distributed as an .tar.xz file but NO ETAs, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
 
 Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
 
 #### Linux does not support usbliter8 ramdisks (by now). ####
 
-On macOS, you have to copy the application to /Applications because I’m a lazy mfker and I hardcoded the directories lol
+## Extensively (not really) tested on...
+
+### Target Devices:
+
+iPod touch 2G (3.1.3/4.2.1)
+
+iPod touch 4 (6.1.6)
+
+iPhone 7 (14.4)
+
+iPhone XR (16.6.1/18.7.10)
+
+iPad 2 (6.1.3/9.3.5)
+
+iPad Air 2 (15.8.4)
+
+iPad 5 (14.4)
+
+iPad Pro 2017 10.5-inch (17.7.11)
+
+### Host
+
+macOS: Monterey 12.5.7/Catalina 10.15.7 hackintosh, SMBIOS Mac mini 2014
+
+Linux: Debian-based distros, Cutefish 1.0 (trixie 13), Ubuntu 26 LTS, Linux Mint Zara (Fedora/Arch not tested!)
+
+### Tested Features
+
+Basic ramdisk creating/booting
+
+SSH (In GUI & manual iproxy + ssh)
+
+Update simulation, DFU erase, ramdisk management...and all other GUI features
+
+Dump SHSH/Activation/SIM/logs, disk data extraction (tested on 32bit devices),
+
+TrollStore installing (2 methods), legacy jailbreaking
 
 ## Dependencies
 
@@ -34,23 +70,18 @@ Python 3 is needed for all platforms, download and install Python on macOS for C
 
 ```curl -sLO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg```
 
+To use usbliter8 ramdisks on macOS, please run this command and select "User branch":
+
+```bash -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/devtools/setup.sh)"``` 
+
 ## For Users & Devs...
 
 For users, more close-up troubleshooting steps are in MANUAL.md. and for devs, more close-up infos are in devtools/DEVELOPER.md, No explicit information will be written here.
 
 p.s. MANUAL.md is also included in the app by clicking [how to use this], so you don’t need to download one from the repo.
 
-## Installing & Uninstalling
-
-On macOS, it's simple as always. mount the .dmg file, drag and drop. To uninstall, simply drag that .app file to the trash can.
-
-On Linux, Only removing the .AppImage is not enough. use this command:
-
-```rm -rf ~/ramdisquedata```
-
-This will remove all dependencies, ramdisks and user configs.
-
 ## Special Thanks to…
+
 libimobiledevice — libimobiledevice, libirecovery, iproxy
 
 DeepSeek — dedicated the most script patches and basically 100% frontend code

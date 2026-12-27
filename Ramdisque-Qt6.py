@@ -11,25 +11,103 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QFont, QPixmap, QFontMetrics, QTextCursor, QColor, QTextCharFormat
 from PyQt6.QtCore import Qt, pyqtSignal, QProcess, QProcessEnvironment
 
-# ================= 路径常量定义 =================
-if os.path.exists("/Applications/Ramdisque.app/Contents/Ramdisk"):
-    BASE_DIR = "/Applications/Ramdisque.app/Contents/Ramdisk"
-elif getattr(sys, 'frozen', False):
-    BASE_DIR = "/Applications/Ramdisque.app/Contents/Ramdisk"
-else:
-    BASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Contents")
+# ================= 路径常量定义 (macOS) =================
+# If you're a developer and you're gonna test the scripts, set this to 1
+# If you wanna create your own distribution package and stuff the compiled binary inside the app for end users, set this to 0
+# this will control how this script recognizes the file tree
+# set to 1 - icons in ./icons, scripts/bins/resources in ./bin ./resources ./*.sh
+# set to 0 - icons in /.app/C/Resources/icons, scripts/bins/resources in /.app/C/Ramdisk/bin /.app/C/Ramdisk/resources /.app/C/Ramdisk/*.sh
+# make sure to set as 0 when compile, you definitely don't wanna see no such file or directory!
+isInDevelopmentMode = 0
 
-PIC_DIR = "/Applications/Ramdisque.app/Contents/Resources"
+DIR = os.path.dirname(os.path.abspath(__file__))
+IS_FROZEN = getattr(sys, "frozen", False)
 
-os.system(f"chmod +x {BASE_DIR}/main.sh 2>/dev/null")
-os.system(f"chmod +x {BASE_DIR}/sshrd64.sh 2>/dev/null")
-os.system(f"chmod +x {BASE_DIR}/sshrd32.sh 2>/dev/null")
-os.system(f"chmod +x {BASE_DIR}/sshrd64e.sh 2>/dev/null")
-os.system(f"chmod +x {BASE_DIR}/sshcommande.sh 2>/dev/null")
+
+def _resolve_macos_paths():
+    if isInDevelopmentMode == 1:
+        base_dir = DIR
+        # 让 f"{PIC_DIR}/icons/1.png" 成立
+        pic_dir = DIR
+        if not os.path.isdir(os.path.join(pic_dir, "icons")):
+            alt = os.path.join(pic_dir, "icon")
+            if os.path.isdir(alt):
+                pic_dir = DIR  # 仍保留父目录语义，后续可自行换名
+        return base_dir, pic_dir
+
+    # 打包模式
+    if IS_FROZEN:
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))  # Contents/MacOS
+        contents_dir = os.path.dirname(exe_dir)                     # Contents
+    else:
+        # 非 frozen 但 isInDevelopmentMode=0：尝试脚本同级 Contents
+        candidate = os.path.join(DIR, "Contents")
+        contents_dir = candidate if os.path.isdir(candidate) else DIR
+
+    base_dir = os.path.join(contents_dir, "Ramdisk")
+    pic_dir = os.path.join(contents_dir, "Resources")
+    return base_dir, pic_dir
+
+
+BASE_DIR, PIC_DIR = _resolve_macos_paths()
+
+print(f"[Ramdisque] BASE_DIR = {BASE_DIR}")
+print(f"[Ramdisque] PIC_DIR  = {PIC_DIR}")
+print(f"[Ramdisque] isInDevelopmentMode = {isInDevelopmentMode}")
 
 PATH_COMMAND = f"{BASE_DIR}/sshcommand.sh"
 PATH_SSHRAMDISK = f"{BASE_DIR}/sshramdisk"
 PATH_MAIN = f"{BASE_DIR}/main.sh"
+
+MACOS_BIN_DIR = f"{BASE_DIR}/bin/Darwin"
+
+
+def _chmod_scripts():
+    candidates = [
+        f"{BASE_DIR}/main.sh",
+        f"{BASE_DIR}/sshrd64.sh",
+        f"{BASE_DIR}/sshrd32.sh",
+        f"{BASE_DIR}/sshrd64e.sh",
+        f"{BASE_DIR}/sshcommand.sh",
+        f"{BASE_DIR}/sshcommande.sh",
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            try:
+                os.chmod(p, os.stat(p).st_mode | 0o111)
+            except OSError:
+                pass
+    if os.path.isdir(MACOS_BIN_DIR):
+        for f in os.listdir(MACOS_BIN_DIR):
+            p = os.path.join(MACOS_BIN_DIR, f)
+            if os.path.isfile(p):
+                try:
+                    os.chmod(p, os.stat(p).st_mode | 0o111)
+                except OSError:
+                    pass
+
+
+_chmod_scripts()
+
+def _find_idevice_tool(name):
+    # 1. 首选 bin/Darwin/
+    bundled = os.path.join(MACOS_BIN_DIR, name)
+    if os.path.isfile(bundled) and os.access(bundled, os.X_OK):
+        return bundled
+
+    # 2. 兼容旧位置 bin/
+    legacy = os.path.join(BASE_DIR, "bin", name)
+    if os.path.isfile(legacy) and os.access(legacy, os.X_OK):
+        return legacy
+
+    # 3. Homebrew / 系统 PATH
+    for p in (
+        f"/opt/homebrew/bin/{name}",
+        f"/usr/local/bin/{name}",
+    ):
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return shutil.which(name)
 
 # ================= 自定义输入弹窗 =================
 class CustomInputDialog(QDialog):
@@ -842,8 +920,8 @@ class UtilitiesPage(QWidget):
                     self.run_cmd_cb(f"bash {PATH_COMMAND} erase-setup")
 
         elif btn_text == "Erase Setup.app (EXPERIMENTAL)":
-            if self.show_custom_message("title_here", "text_here", True):
-                if self.show_custom_message("title_here", "text_here", True):
+            if self.show_custom_message("Did you clicked on this by accident?", "Click No if it is, this one is not for kids.", True):
+                if self.show_custom_message("SUPER MOTHRFKKING DANGEROUS ACT DETECTED!!!!!", "The original [Erase Setup.app] refuses these versions (12.4.5 - 14.8.1) because this option has 99% of chance to bootloop!\nBackup your data before doing it, BACK IT UP, I'M SERIIIIIOOOOUUUSS!!\nOnce a bootloop occurs, save your device via [Bootloop Rescue] + Your former backup!\nMake sure you're using this device just for testing.\nStill continue?", True):
                     self.run_cmd_cb(f"bash {PATH_COMMAND} erase-setup-test-branch")
         elif btn_text == "MobileGestalt Bypass":
             if self.show_custom_message(
@@ -1172,6 +1250,7 @@ class RamdisqueWindow(QWidget):
 
         self.process.readyReadStandardOutput.connect(self.handle_process_output)
         self.process.finished.connect(self.on_process_finished)
+        self.process.errorOccurred.connect(self.on_process_error)
         self.process.errorOccurred.connect(self.on_process_finished)
 
         self.running_dialog = RunningDialog(self)
@@ -1186,6 +1265,11 @@ class RamdisqueWindow(QWidget):
             print(data, end='')
             if self.running_dialog:
                 self.running_dialog.append_log(data)
+
+    def on_process_error(self, err):
+        print(f"[CMD] QProcess error: {err}")
+        if self.running_dialog:
+            self.running_dialog.append_log(f"\n[QProcess error] {err}\n")
 
     def on_process_finished(self, *args):
         if self.process:
@@ -1223,38 +1307,29 @@ class RamdisqueWindow(QWidget):
         last_udid = None
         while True:
             try:
-                possible_id_paths = [
-                    f"{BASE_DIR}/bin/idevice_id",
-                    f"{BASE_DIR}/idevice_id",
-                    "/opt/homebrew/bin/idevice_id",
-                    "/usr/local/bin/idevice_id",
-                    "idevice_id"
-                ]
-                idevice_id_cmd = "idevice_id"
-                for p in possible_id_paths:
-                    if p == "idevice_id" or os.path.exists(p):
-                        idevice_id_cmd = p
-                        break
+                idevice_id_cmd = _find_idevice_tool("idevice_id")
+                ideviceinfo_cmd = _find_idevice_tool("ideviceinfo")
 
-                possible_info_paths = [
-                    f"{BASE_DIR}/bin/ideviceinfo",
-                    f"{BASE_DIR}/ideviceinfo",
-                    "/opt/homebrew/bin/ideviceinfo",
-                    "/usr/local/bin/ideviceinfo",
-                    "ideviceinfo"
-                ]
-                ideviceinfo_cmd = "ideviceinfo"
-                for p in possible_info_paths:
-                    if p == "ideviceinfo" or os.path.exists(p):
-                        ideviceinfo_cmd = p
-                        break
+                if not idevice_id_cmd or not ideviceinfo_cmd:
+                    print("[Device Watcher] idevice_id/ideviceinfo not found "
+                          "(expected under bin/Darwin or PATH)")
+                    self.update_ui_device_info.emit("—", "—", "—")
+                    time.sleep(5)
+                    continue
 
                 env = os.environ.copy()
-                lib_path = f"{BASE_DIR}/lib:{BASE_DIR}/bin"
-                if "DYLD_LIBRARY_PATH" in env:
-                    env["DYLD_LIBRARY_PATH"] = f"{lib_path}:{env['DYLD_LIBRARY_PATH']}"
-                else:
-                    env["DYLD_LIBRARY_PATH"] = lib_path
+                lib_dirs = [
+                    f"{MACOS_BIN_DIR}/lib",
+                    MACOS_BIN_DIR,
+                    f"{BASE_DIR}/lib",
+                    f"{BASE_DIR}/bin",
+                ]
+                lib_path = ":".join(d for d in lib_dirs if os.path.isdir(d))
+                if lib_path:
+                    if "DYLD_LIBRARY_PATH" in env:
+                        env["DYLD_LIBRARY_PATH"] = f"{lib_path}:{env['DYLD_LIBRARY_PATH']}"
+                    else:
+                        env["DYLD_LIBRARY_PATH"] = lib_path
 
                 udid_out = subprocess.check_output(
                     [idevice_id_cmd, "-l"], text=True, timeout=2, env=env, stderr=subprocess.STDOUT

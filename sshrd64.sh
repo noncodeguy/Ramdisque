@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -e
 cd "$(dirname "$0")"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR" || exit 1
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$DIR" || exit 1
 
 force_build=0
 iboot_only=0
@@ -31,7 +31,26 @@ fi
 version="$1"
 trollstore_app="${2:-Tips}"
 trollstore_app="${trollstore_app%.app}"
-bin="$SCRIPT_DIR/bin"
+bindir="$DIR/bin"
+linuxPassword=""
+if [[ "$(uname -s)" == "Linux" ]]; then
+    for _pwdfile in \
+        "$DIR/.appconfig/linuxPassword" \
+        "$DIR/../.appconfig/linuxPassword" \
+        "$DIR/../../.appconfig/linuxPassword"; do
+        if [[ -s "$_pwdfile" ]]; then
+            linuxPassword="$(cat "$_pwdfile" 2>/dev/null || true)"
+            [[ -n "$linuxPassword" ]] && break
+        fi
+    done
+    unset _pwdfile
+
+    if [[ -z "$linuxPassword" ]]; then
+        echo "[ERROR] No sudo password specified in .appconfig/linuxPassword" >&2
+        exit 1
+    fi
+fi
+
 
 color_R=$(tput setaf 9)
 color_G=$(tput setaf 10)
@@ -46,12 +65,64 @@ echo_input() { echo "${color_Y}[Input] ${1}${color_N}"; }
 echo_error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
 print() { echo "${color_B}${1}${color_N}"; }
 
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    bin="$bindir/Darwin"
+elif [[ "$(uname -s)" == "Linux" ]]; then
+    if [[ "$(uname -m)" == "x86_64" ]]; then
+        bin="$bindir/Linux/x86_64"
+    elif [[ "$(uname -m)" == "arm64" ]]; then
+        bin="$bindir/Linux/arm64"
+    else
+        echo_error "Unsupported CPU architecture! Please use a x86_64 or arm64 CPU to run it."
+        exit
+    fi
+else
+    echo_error "Unsupported OS!"
+    exit
+fi
+
+if [ "$(uname -s)" == "Linux" ]; then
+    for _libdir in \
+        "$bin/Linux/x86_64/lib" \
+        "$bin/Linux/arm64/lib"; do
+        if [ -d "$_libdir" ]; then
+            export LD_LIBRARY_PATH="$_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            echo "$_libdir"
+            echo "$LD_LIBRARY_PATH"
+            break
+        fi
+    done
+    unset _libdir
+fi
+
+# move /usr/bin/tar to root-dir/bin/Linux/$(uname -m)/gtar
+
+if [[ "$(uname -s)" == "Linux" && -z "$bin/gtar" ]]; then
+    if [[ -z "$(which tar)" ]]; then
+        echo_error "Cannot find /usr/bin/tar, Please obtain the source code of *** GNU Tar *** (not bsdtar or any other tars),"
+        echo_error "compile the binary, rename it to 'gtar', and place it under bin/Linux/your_arch/gtar."
+        exit
+    else
+        echo "$linuxPassword" | sudo -S cp "$(which tar)" "$bin/gtar"
+    fi
+fi
+
+# start usbmuxd
+
+if [ "$(uname)" = 'Linux' ]; then
+    echo "$linuxPassword" | sudo -S systemctl stop usbmuxd > /dev/null 2>&1 || true
+    echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
+    sleep .1
+    echo "$linuxPassword" | sudo -S "$bin/usbmuxd" -pf > /dev/null 2>&1 &
+    sleep .1
+fi
+
 ERR_HANDLER () {
     [ $? -eq 0 ] && exit
     echo_error "An error occurred"
     killall iproxy > /dev/null 2>&1 || true
     if [ "$(uname)" = 'Linux' ]; then
-        sudo killall usbmuxd > /dev/null 2>&1 || true
+        echo "$linuxPassword" | sudo -S killall usbmuxd > /dev/null 2>&1 || true
     fi
 }
 
@@ -191,8 +262,6 @@ fi
 
 if [ ! -e resources/sshtars/ssh64.tar ] && [ "$(uname)" = 'Linux' ]; then
     gzip -d -k resources/sshtars/ssh64.tar.gz
-    gzip -d -k resources/sshtars/t2ssh.tar.gz
-    gzip -d -k resources/sshtars/atvssh.tar.gz
     gzip -d -k resources/sshtars/iram.tar.gz
 fi
 
@@ -285,7 +354,7 @@ elif [ "$1" = 'boot' ]; then
         echo_text "Ramdisk Version: "$(cat "$BOOT_DIR/version.txt")""
     fi
     if [[ "$iboot_only" == '1' ]]; then
-        BOOT_DIR="$SCRIPT_DIR/sshramdisk"
+        BOOT_DIR="$DIR/sshramdisk"
     fi
     if [ "$check" = '0x8960' ] && [ "$(uname)" = 'Linux' ]; then
         device_pwnd="$("$bin"/irecovery -q | grep "PWND" | cut -c 7-)"
@@ -445,7 +514,7 @@ rm -rf work 12rd; mkdir -p work sshramdisk
 find sshramdisk -maxdepth 1 -type f -delete 2>/dev/null || true
 
 # ===== IM4M：优先从 resources/im4m/ 读现成的，失败回退到 shsh 提取 =====
-IM4M_FILE="$SCRIPT_DIR/resources/im4m/IM4M_${check}"
+IM4M_FILE="$DIR/resources/im4m/IM4M_${check}"
 
 if [ -f "$IM4M_FILE" ]; then
     cp -v "$IM4M_FILE" work/IM4M
@@ -461,7 +530,7 @@ else
     else
         echo_error "No IM4M available for CPID=${check}"
         echo_error "Place the IM4M file at: $IM4M_FILE"
-        echo_error "Or place the shsh at: $SCRIPT_DIR/resources/shsh/${check}.shsh"
+        echo_error "Or place the shsh at: $DIR/resources/shsh/${check}.shsh"
         exit 1
     fi
 fi
@@ -816,6 +885,7 @@ if [[ "$iboot_only" == '0' ]]; then
     done
 
     echo_text "Finished! Ramdisk saved to: $SAVE_DIR"
+    rm -rf work
 else
     echo_text "Successfully saved iBoot components."
 fi

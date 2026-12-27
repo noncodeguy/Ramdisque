@@ -4,11 +4,9 @@ The basis of the application is more than just - /bin, /resources, sshrd32/64/64
 
 However, I think that making the code structures, usages clear is a important part of my necessity, instead of operating inside the black box, 
 
-### Before Starting...
-
-Sorry for being a lazy mfker, I hardcoded all the directories for macOS/Linux for easy management...annnnnd that's all.
-
 ## Structure
+
+In python code, set isInDevelopment mode to 1 to test the scripts. This option will change behaviors on how the python scripts recognizes the filetree, more infos are in the python script.
 
 This part is written by hand. For tree structures, see below.
 
@@ -22,14 +20,13 @@ This part is written by hand. For tree structures, see below.
 |__ sshcommand.sh (After-SSH command executor)
 |__ Ramdisque-Qt6.py (PyQt6-based GUI frontend)
 |__ Ramdisque-Tkinter.py (Tkinter-based GUI frontend - deprecated)
-|__ compile.sh (Shell script to compile the python script)
 |__ update.sh (Update script)
 |__ /icons
 |   |__ (Icons included in the GUI frontend)
 |__ /devtools
 |   |__ DEVELOPER.md (Developer manual)
-|   |__ compile.sh (Compile windowed apps for Ramdisque)
-|   |__ venv.sh (Setup virtual environment for python - optional)
+|   |__ distribute.sh (Compile windowed apps for Ramdisque)
+|   |__ dmgsetting.py (dmg settings for dmgbuild to pack .dmg file on macOS)
 |   |__ setup.sh (Download required packages, )
 |__ /bin
 |   |__ Darwin (macOS binaries)
@@ -69,9 +66,9 @@ This part is written by hand. For tree structures, see below.
 |   |__ ... (the same as above)
 ```
 
-### App - Linux (WIP)
+### App - Linux
 
-The AppImage file is just a empty shell that provides the frontend, all the utilities are saved in ~/ramdisquedata for easy modifying.
+The binary is just a empty shell (not Shell) that provides the frontend, all the utilities are saved in ./ramdisquedata/Ramdisque for easy modifying.
 
 psst, you cannot change its name, or move it to any place bc it's hardcoded :| at least now
 ```
@@ -151,7 +148,7 @@ psst, you cannot change its name, or move it to any place bc it's hardcoded :| a
 │   └── xpwntool
 ├── devtools
 │   ├── DEVELOPER.md
-│   ├── compile.sh
+│   ├── distribute.sh
 │   └── setup.sh
 ├── icons
 │   ├── 1.png
@@ -376,7 +373,7 @@ psst, you cannot change its name, or move it to any place bc it's hardcoded :| a
 ## Compiling
 Simply:
 
-```git clone https://github.com/noncodeguy/Ramdisque && cd Ramdisque && ./devtools/compile.sh```
+```git clone https://github.com/noncodeguy/Ramdisque && cd Ramdisque && ./devtools/distribute.sh```
 
 Make sure you’ve installed PyInstaller via pip to compile.
 
