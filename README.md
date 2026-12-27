@@ -4,6 +4,20 @@ SSH Ramdisk unified in a graphical user interface form, supports all BootROM-vul
 
 If you encountered any problem(s), please file me an issue on GitHub, it will be solved.
 
+## Supported Platforms
+
+#### Supported Platform: macOS on both Intel & Apple Silicon, and Linux on x86_64 
+
+#### Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
+
+#### Linux does not support usbliter8 (A12/A13) ramdisks (by now). ####
+
+I used Python 3.12 + PyQt6 so it should support 10.13+, at least 10.15+, and modern Linux distros should all work fine
+
+arm64 for Linux is available, but it needs you to compile it after cloning the repo and run distribute.sh.
+
+Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
+
 ## Features
 
 This tool contains:
@@ -15,16 +29,6 @@ SSH session after booting ramdisk in a new terminal window (only compatible with
 DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, file dumping, legacy jailbreak, OTA/Reset disabling...
 
 ..and some extra sinister stuffs such as MobileGestalt Bypass, removing Setup.app and disabling thermal monitor. 
-
-## Supported Platforms
-
-Supported Platform: macOS, both Intel & Apple Silicon. (I used Python 3.12 + PyQt6 so it should support 10.13+)
-
-Linux will be supported and distributed as an .tar.xz file but NO ETAs, and Windows version is likely IMPOSSIBLE and it will have decent amount of limitations if it’s supported. 
-
-Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
-
-#### Linux does not support usbliter8 ramdisks (by now). ####
 
 ## Extensively (not really) tested on...
 
