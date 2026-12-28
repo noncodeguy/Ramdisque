@@ -22,8 +22,8 @@ asset="ipsw_3.1.763_macOS_universal.tar.gz"
 asset2="ipsw_3.1.763_Linux_$(uname -m).tar.gz"
 
 useproxy() {
-    input "Use Github proxy? (Enable this if you're a Chinese user) [y/n]"
     while true; do
+        input "Use Github proxy? (Enable this if you're a Chinese user) [y/n]"
         read wow
         if [[ "$wow" == "y" ]]; then
             log "GitHub proxy - gh-proxy.org enabled."
@@ -243,54 +243,37 @@ if [[ $imuser == 1 ]]; then
 
     
         if [[ ! -z "$(which ipsw)" ]]; then
-            while true; do
-                clear
-                input "Install blacktop - ipsw on which directory? (1/2/3)"
-                echo " 1) /usr/local/bin"
-                echo " 2) /usr/bin"
-                input "Sudo is required."
-                input "Enter a number (1/2/3):"
-                read ipsw
-                if [[ $ipsw == 1 ]]; then
-                    log "Will install it to /usr/local/bin"
-                    dest="/usr/local/bin"
-                    sleep 1
-                    break
-                elif [[ $ipsw == 2 ]]; then
-                    log "Will install it to /usr/bin"
-                    dest="/usr/bin"
-                    sleep 1
-                    break
-                else
-                    error "1, 2 or 3 plz!"
-                    sleep 2
-                fi
-            done
-            useproxy
-            log "Getting ipsw..."
-            curl -LO --progress-bar "$url"
+            if [[ -z "$(ls | grep "$asset")" ]]; then
+                useproxy
+                log "Getting ipsw..."
+                curl -LO --progress-bar "$url"
+            fi
             log "Decompressing..."
+            if [[ -z "$(ls | grep tempipsw)" ]]; then
+                mkdir tempipsw
+            fi
+            mv "$asset" ./tempipsw/"$asset"
+            cd tempipsw
             tar xzvf "$asset"
             log "Installing..."
-            if [[ $ipsw == 1 || $ipsw == 2 ]]; then
-                sleep 1
-                log "Please type your sudo password."
-                sudo mv ipsw "$dest/ipsw"
-            fi
+            sleep 1
+            log "Please type your sudo password."
+            sudo mv ipsw /usr/local/bin/ipsw && log "ipsw moved to /usr/local/bin."
         fi
         if [[ -z "$(which ipsw)" ]]; then
             error "Install failed. You might gonna move the ipsw binary to destination path by hand."
         fi
+        log "Cleaning up..."
+        cd ..
+        rm -rf tempipsw
         log "All deps are installed!"
     else
         error "usbliter8 ramdisks are not supported on Linux (by now)."
     fi
 
 elif [[ $imuser == 0 ]]; then
-    cd "$(dirname "$0")"
     DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    cd "$DIR" || exit 1
-    cd ..
+    cd "$DIR/.." || exit 1
     clear
     log "This script will guide you through the process of installing several required deps for compiling PyQt6 / Tkinter version of Ramdisque."
     if [[ "$(uname -s)" == "Linux" ]]; then
@@ -500,51 +483,52 @@ elif [[ $imuser == 0 ]]; then
         if [[ ! -z "$(which ipsw)" || ! -z "$(pwd)/bin/Darwin/ipsw" ]]; then
             while true; do
                 clear
-                input "Install blacktop - ipsw on which directory? (1/2/3)"
+                input "Install blacktop - ipsw on which directory? (1/2)"
                 echo " 1) /usr/local/bin"
-                echo " 2) /usr/bin"
-                echo " 3) $(pwd)/bin/Darwin"
-                log "For devs don't really use (or don't even know what is) it, please select option 3."
-                log "Option 1/2 requires sudo."
-                input "Enter a number (1/2/3):"
+                echo " 2) $(pwd)/bin/Darwin"
+                log "For devs don't really use (or don't even know what is) it, please select option 2."
+                log "Option 1 requires sudo."
+                input "Enter a number (1/2):"
                 read ipswmac
                 if [[ $ipswmac == 1 ]]; then
                     log "Will install it to /usr/local/bin"
-                    dest="/usr/local/bin"
                     sleep 1
                     break
                 elif [[ $ipswmac == 2 ]]; then
-                    log "Will install it to /usr/bin"
-                    dest="/usr/bin"
-                    sleep 1
-                    break
-                elif [[ $ipswmac == 3 ]]; then
                     log "Will install to $(pwd)/bin/Darwin"
                     sleep 1
                     break
                 else
-                    error "1, 2 or 3 plz!"
+                    error "1 or 2 plz!"
                     sleep 2
                 fi
             done
-            useproxy
-            log "Getting ipsw..."
-            curl -LO --progress-bar "$url"
+            if [[ -z "$(ls | grep "$asset")" ]]; then
+                useproxy
+                log "Getting ipsw..."
+                curl -LO --progress-bar "$url"
+            fi
             log "Decompressing..."
+            if [[ -z "$(ls | grep tempipsw)" ]]; then
+                mkdir tempipsw
+            fi
+            mv "$asset" ./tempipsw/"$asset"
+            cd tempipsw
             tar xzvf "$asset"
             log "Installing..."
-            if [[ $ipswmac == 1 || $ipswmac == 2 ]]; then
+            if [[ $ipswmac == 1 ]]; then
                 sleep 1
-                log "You selected /usr(/local)/bin. sudo is required."
-                sudo mv ipsw "$dest/ipsw"
-            elif [[ $ipswmac == 3 ]]; then
-                mv ipsw ./bin/Darwin/ipsw
+                log "You selected /usr/local/bin. sudo is required."
+                sudo mv ipsw /usr/local/bin/ipsw
+            elif [[ $ipswmac == 2 ]]; then
+                mv ipsw ../bin/Darwin/ipsw
             fi
             if [[ -z "$(which ipsw)" && -z "$(pwd)/bin/Darwin/ipsw" ]]; then
                 error "Install failed. You might gonna move the ipsw binary to destination path by hand."
             fi
             log "Cleaning up..."
-            rm -rf manpages completions LICENSE config.example.yml "$asset"
+            cd ..
+            rm -rf tempipsw
         fi
         log "Dependencies should now be configured. You may now start debugging!"
     elif [[ "$(uname -s)" == "Linux" ]]; then
@@ -595,7 +579,7 @@ elif [[ $imuser == 0 ]]; then
             fi
             python3 -m pip install pyimg4 --break-system-packages && log "pyimg4 installed successfully!" && sleep 2
             python3 -m pip install capstone --break-system-packages && log "capstone installed successfully!" && sleep 2
-            python3 -m pip install Pillow -- break-system-packages && log "Pillow installed successfully!" && sleep 2
+            python3 -m pip install Pillow --break-system-packages && log "Pillow installed successfully!" && sleep 2
         fi
 
         log "All python deps are all set!"
@@ -630,10 +614,18 @@ elif [[ $imuser == 0 ]]; then
                 fi
             done
         fi
-        useproxy
-        log "Getting ipsw..."
-        curl -LO --progress-bar "$url2"
-        log "Unzipping..."
+
+        if [[ -z "$(ls | grep "$asset2")" ]]; then
+            useproxy
+            log "Getting ipsw..."
+            curl -LO --progress-bar "$url2"
+        fi
+        log "Decompressing..."
+        if [[ -z "$(ls | grep tempipsw)" ]]; then
+            mkdir tempipsw
+        fi
+        mv "$asset2" ./tempipsw/"$asset2"
+        cd tempipsw
         tar xvzf "$asset2"
         log "Installing..."
         if [[ $ipswlinux == 1 || $ipswlinux == 2 ]]; then
@@ -642,16 +634,17 @@ elif [[ $imuser == 0 ]]; then
             sudo mv ipsw "$dest/ipsw"
         elif [[ $ipswlinux == 3 ]]; then
             if [[ "$(uname -m)" == "x84_64" ]]; then
-                mv ipsw ./bin/Linux/x86_64/ipsw
+                mv ipsw ../bin/Linux/x86_64/ipsw
             elif [[ "$(uname -m)" == "arm64" ]]; then
-                mv ipsw ./bin/Linux/arm64/ipsw
+                mv ipsw ../bin/Linux/arm64/ipsw
             fi
         fi
         if [[ -z "$(which ipsw)" && -z "$(pwd)/bin/Linux/$(uname -m)/ipsw" ]]; then
             error "Install failed. You might gonna move the ipsw binary to destination path by hand."
         fi
         log "Cleaning up..."
-        rm -rf manpages completions LICENSE config.example.yml "$asset2"
+        cd ..
+        rm -rf tempipsw
         log "Dependencies should now be configured. You may now start debugging!"
     else
         error "This OS does not support this tool!"

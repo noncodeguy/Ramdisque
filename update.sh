@@ -20,8 +20,8 @@ error()  { echo "${color_R}[ERROR] ${1}${color_N}"; }
 replacebin=1
 
 useproxy() {
-    input "Use Github proxy? (Enable this if you're a Chinese user) [y/n]"
     while true; do
+        input "Use Github proxy? (Enable this if you're a Chinese user) [y/n]"
         read wow
         if [[ "$wow" == "y" ]]; then
             log "GitHub proxy - gh-proxy.org enabled."
