@@ -18,13 +18,14 @@ input()  { echo "${color_B}${1}${color_N}"; }
 clean()  { rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt6.app Ramdisque-Tkinter.app; }
 
 log "This script will compile windowed application of Ramdisque written in PyQt6 & Tkinter."
+log "After pressing Enter, all output contents including the apps you've compiled earlier, and the distribution packages will all be deleted."
 input "Press Enter to continue."
 read -s 
 log "Checking for python3..."
 if [[ -z "$(which python3)" ]]; then
   error "python3 is missing, please install it via setup.sh."
 fi
-rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt6.app Ramdisque-Tkinter.app Ramdisque.app releaselinux 
+rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt6.app Ramdisque-Tkinter.app Ramdisque.app Ramdisque.dmg releaselinux 
 
 while true; do
   clear
@@ -54,15 +55,15 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
 
   while true; do
     input "Use local environment or venv? (1/2)"
-    echo " 1) local"
-    echo " 2) venv"
+    echo " 1) venv"
+    echo " 2) local"
     input "Make a selection:"
     read ansvenv
-    if [[ $ansvenv == 1 ]]; then
+    if [[ $ansvenv == 2 ]]; then
       log "Proceed using local environment."
       venv=0
       break
-    elif [[ $ansvenv == 2 ]]; then
+    elif [[ $ansvenv == 1 ]]; then
       log "Proceed using venv, make sure you've installed deps via setup.sh."
       venv=1
       break
@@ -81,12 +82,12 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     input "Make a selection:"
     read archans
     if [[ $archans == 1 ]]; then
-      log "Will compile just for your host arch. Make sure your deps are all fat binaries."
+      log "Will compile just for your host arch."
       fat=0
       break
     elif [[ $archans == 2 ]]; then
       pyt="$(which python3)"
-      if [[ "$(lipo -archs "$pyt")" != "###@###" ]]; then
+      if [[ "$(lipo -archs "$pyt")" != "x86_64 arm64" ]]; then
         error "Sorry bud, but your python does not support compiling fat binaries!"
         sleep 2
       else
@@ -125,14 +126,19 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     fi
   done
   sleep 2
-  if [[ $ansvenv == 1 ]]; then
+  if [[ $venv == 1 ]]; then
+    if [[ -z "$(ls | grep venv)" ]]; then
+      error "No venv found. Please set up venv using setup.sh." && exit
+    fi
     echo "Activating venv..."
     source venv/bin/activate
   fi
-  if [[ -z "$(python3 -m pip list | grep PyQt6)" ||  -z "$(python3 -m pip list | grep PyInstaller)" ]]; then
+  if [[ -z "$(python3 -m pip list | grep PyQt6)" || -z "$(python3 -m pip list | grep pyinstaller)" ]]; then
     error "1 or more deps are missing. Install it via setup.sh." && exit
+  fi
+  if [[ $anstk == 2 ]]; then
     if [[ -z "$(python3 -m pip list | grep pyte)" || -z "$(python3 -m pip list | grep pexpect)" || -z "$(python3 -m pip list | grep ptyprocess)" || -z "$(python3 -m pip list | grep tkmacosx)" ]]; then
-        error "1 or more deps for tkinter are missing. Install it via setup.sh." && exit
+      error "1 or more deps for tkinter are missing. Install it via setup.sh." && exit
     fi
   fi
 
@@ -165,8 +171,9 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   # move files to target directories
   mkdir -p "./dist/$RDSQUE"
   mkdir -p "./dist/Ramdisque.app/Contents/Resources/icons"
-  cp -R bin/Darwin "./dist/$RDSQUE/bin/Darwin"
-  cp -R resources "./dist/$RDSQUE/resources"
+  mkdir -p "./dist/Ramdisque.app/Contents/Ramdisk/bin/Darwin"
+  cp -R ./bin/Darwin "./dist/$RDSQUE/bin"
+  cp -R ./resources "./dist/$RDSQUE/resources"
   cp sshrd32.sh "./dist/$RDSQUE/sshrd32.sh"
   cp sshrd32.sh "./dist/$RDSQUE/sshrd32.sh"
   cp sshrd64.sh "./dist/$RDSQUE/sshrd64.sh"
@@ -176,32 +183,27 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   cp update.sh "./dist/$RDSQUE/update.sh"
   cp MANUAL.md "./dist/$RDSQUE/MANUAL.md"
   mkdir -p "./dist/$RDSQUE/.appconfig"
-  touch "./dist/$RDSQUE/version"
-  {
-    echo "1.0"
-  } > "./dist/$RDSQUE/version"
   cp -R ./icons ./dist/Ramdisque.app/Contents/Resources/icons
   rm ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
   cp ./icons/icon-windowed.icns ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
   mv ./dist/Ramdisque.app ./Ramdisque.app
 
   while true; do
-    clear
     if [[ $anscomp == 2 ]]; then
       log "Proceeding to create distribution package..."
       rm "$RDSQUE/resources/sshtars/jelbrek.tar.xz" "$RDSQUE/resources/sshtars/TrollStore.tar"
-      APP_PATH="./Ramdisque.app"
-      BG_PATH="icons/bg.png"
+      APP_PATH="$DIR/../Ramdisque.app"
+      BG_PATH="$DIR/../icons/bg.png"
       if [[ -z "$(python3 -m pip list | grep dmgbuild)" ]]; then
         error "No dmgbuild installed. Install it via setup.sh." && exit
       fi
-      dmgbuild -s devtools/dmgsettings.py \
+      dmgbuild -s "$DIR/dmgsetting.py" \
         -D app="$APP_PATH" \
         -D background="$BG_PATH" \
         "Ramdisque" \
-        "Ramdisque-1.0.dmg"
+        "Ramdisque.dmg"
 
-      echo "Success!"
+      log "Success!"
       break
     elif [[ $anscomp == 1 ]]; then
       log "Will not create distribution package."
@@ -217,27 +219,32 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   fi
   sleep 2
   log "Compiling Tkinter version..." 
+  if [[ $fat == 1 ]]; then
+    warn "Tkinter version only supports x86_64! For arm64 users please install Rosetta 2 to run."
+    warn "Continue with an Enter"
+    read -s
+  fi
   python3 -m PyInstaller --clean --noconfirm --windowed \
-    "$arch" \
-    --name Ramdisque \
-    --add-data "Contents:Contents" \
-    --collect-all pyte \
-    --collect-all pexpect \
-    --collect-all ptyprocess \
-    --collect-all tkmacosx \
-    ./Ramdisque-Tkinter.py && log "Compile success! Moving essential assets and scripts..." || log "Compile failed. Read the log if there'a any errors."
-
+  --target-arch x86_64 \
+  --name Ramdisque \
+  --add-data "Contents:Contents" \
+  --collect-all pyte \
+  --collect-all pexpect \
+  --collect-all ptyprocess \
+  --collect-all tkmacosx \
+  ./Ramdisque-Tkinter.py && log "Compile success! Moving essential assets and scripts..." || error "Compile failed. Read the log if there'a any errors."
   # move file for tkinter
   mkdir -p "./dist/$RDSQUE"
   mkdir -p "./dist/Ramdisque,app/Contents/Resources/icons"
-  cp -R bin/Darwin "./dist/$RDSQUE/bin/Darwin"
+  mkdir -p "./dist/Ramdisque.app/Contents/Ramdisk/bin/Darwin"
+  cp -R ./bin/Darwin "./dist/$RDSQUE/bin"
   cp -R resources "./dist/$RDSQUE/resources"
-  cp sshrd32.sh "./dist/$RDSQUE/sshrd32.sh"
-  cp sshrd32.sh "./dist/$RDSQUE/sshrd32.sh"
-  cp sshrd64.sh "./dist/$RDSQUE/sshrd64.sh"
-  cp sshrd64e.sh "./dist/$RDSQUE/sshrd64e.sh"
-  cp sshcommand.sh "./dist/$RDSQUE/sshcommand.sh"
-  cp main.sh "./dist/$RDSQUE/main.sh"
+  cp sshrd32.sh "./dist/$RDSQUE/sshrd32"
+  cp sshrd32.sh "./dist/$RDSQUE/sshrd32"
+  cp sshrd64.sh "./dist/$RDSQUE/sshrd64"
+  cp sshrd64e.sh "./dist/$RDSQUE/sshrd64e"
+  cp sshcommand.sh "./dist/$RDSQUE/sshcommand"
+  cp main.sh "./dist/$RDSQUE/helper"
   cp -R ./icons ./dist/Ramdisque.app/Contents/Resources/icons
   rm ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
   cp ./icons/icon-windowed.icns ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
@@ -296,7 +303,7 @@ while true; do
   read cleanit
   if [[ "$cleanit" == "y" ]]; then
     log "Cleaning up,,,"
-    rm -rf dist build Ramdisque.spec Contents Ramdisque-PyQt6.app Ramdisque-Tkinter.app Ramdisque.app releaselinux && log "Completed."
+    rm -rf dist build Ramdisque.spec Contents && log "Completed."
     break
   elif [[ "$cleanit" == "n" ]]; then
     log "Not cleaning up."

@@ -45,7 +45,7 @@ def _resolve_macos_paths():
         contents_dir = candidate if os.path.isdir(candidate) else DIR
 
     base_dir = os.path.join(contents_dir, "Ramdisk")
-    pic_dir = os.path.join(contents_dir, "Resources")
+    pic_dir = os.path.join(contents_dir, "Resources/icons")
     return base_dir, pic_dir
 
 

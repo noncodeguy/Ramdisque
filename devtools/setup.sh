@@ -35,7 +35,6 @@ useproxy() {
             url="https://github.com/blacktop/ipsw/releases/download/v3.1.763/$asset"
             url2="https://github.com/blacktop/ipsw/releases/download/v3.1.763/$asset2"
             break
-            break
         else
             error "Specify your option with lowercase letter 'y' or 'n'."
         fi
@@ -52,7 +51,7 @@ installLinux() {
         read ans1
         if [[ -z "$ans1" ]]; then
             log "Continue..."
-            echo "$linuxPassword" | sudo -S "$pkgmgr" install "$pack1" "$pack2" || error "Install Failed, yep, failed."
+            sudo "$pkgmgr" install "$pack1" "$pack2" || error "Install Failed, yep, failed."
         else
             log "Exiting..."
             sleep 2
@@ -160,7 +159,7 @@ if [[ $imuser == 1 ]]; then
                     log "No python3 detected. Install it via Homebrew, MacPorts or .pkg installer?"
                     log "To compile universal2 apps, please use selection 3!"
                     echo " 1) -> Homebrew (brew install python3)"
-                    echo " 2) -> MacPorts (echo "$linuxPassword" | sudo -S port install python3)"
+                    echo " 2) -> MacPorts (sudo port install python3)"
                     echo " 3) -> .pkg Installer (curl url && installer)"
                     echo " 4) -> About..."
                     input "Select your option:"
@@ -183,12 +182,12 @@ if [[ $imuser == 1 ]]; then
                         read ans2
                         if [[ -z "$ans2" ]]; then
                             log "Beginning install..."
-                            echo "$linuxPassword" | sudo -S port install python3 && break 
+                            sudo port install python3 && break 
                         else
                             log "Alright then...exit"
                         fi
                     elif [[ $ans == 3 ]]; then
-                        log "This will download the installer .pkg from python.org and install it via installer. echo "$linuxPassword" | sudo -S is also required."
+                        log "This will download the installer .pkg from python.org and install it via installer. sudo is also required."
                         log "If you wanna compile a universal2 application, this is your choice."
                         log "$contorstop"
                         read ans3
@@ -223,7 +222,7 @@ if [[ $imuser == 1 ]]; then
         log "python3 should be installed."
         sleep 2
 
-        if [[ -z "$(python3 -m pip list | grep pyimg4)" || "$(python3 -m pip list | grep capstone)" || "$(python3 -m pip list | grep Pillow)" ]]; then
+        if [[ -z "$(python3 -m pip list | grep pyimg4)" || -z "$(python3 -m pip list | grep capstone)" || -z "$(python3 -m pip list | grep Pillow)" ]]; then
             log "Installing usbliter8 ramdisk python deps..."
             if [[ "$(uname -s)" == "Linux" ]]; then
                 log "Using Linux, applying --break-system-packages arg. This wom't hurt anything."
@@ -232,93 +231,55 @@ if [[ $imuser == 1 ]]; then
             else
                 bsp=""
             fi
-            python3 -m pip install pyimg4 "$bsp" && log "pyimg4 installed successfully!" && sleep 2
-            python3 -m pip install capstone "$bsp" && log "capstone installed successfully!" && sleep 2
-            python3 -m pip install Pillow "$bsp" && log "Pillow installed successfully!" && sleep 2
+            python3 -m pip install pyimg4 ${bsp:+"$bsp"} && log "pyimg4 installed successfully!" && sleep 2
+            python3 -m pip install capstone ${bsp:+"$bsp"} && log "capstone installed successfully!" && sleep 2
+            python3 -m pip install Pillow ${bsp:+"$bsp"} && log "Pillow installed successfully!" && sleep 2
         else
             :
         fi
 
-        if [[ -z "$(python3 -m pip list | grep dmgbuild)" ]]; then
-            while true; do
-                clear
-                input "Do you want to install dmgbuild via pip to create 
-                bution packages? (1 for yes, 0 for no)"
-                read dbuild
-                if [[ $dbuild == 1 ]]; then
-                    log "Will install dmgbuild for building dmg installers."
-                    swver="$(sw_vers -productVersion)"
-                    getver="$(echo "$swver" | cut -d. -f1)"
-                    if [[ $getver <= 12 ]]; then
-                        log "Detected software platform on $swver, cannot use dmgbuild 2.0+ because it's using 'diskutil image' subcommand instead of 'hdiutil', which is unsupported on Monterey, installing 1.6.7..."
-                        sleep 3
-                        python3 -m pip install "dmgbuild==1.6.7" && log "Install completed!"
-                    else
-                        python3 -m pip install dmgbuild && log "Install completed!"
-                    fi
-                    break
-                elif [[ $dbuild == 2 ]]; then
-                    log "Will not install dmgbuild via pip."
-                    break
-                else
-                    error "1 or 2 plz!"
-                    sleep 2
-                fi
-            done
-        fi
         log "All python deps are all set!"
         sleep 1
 
-        
-        if [[ "$(uname -s)" == "Darwin" ]]; then
-            dest="/Applications/Ramdisque.app/Contents/Ramdisk/bin/Darwin"
-        elif [[ "$(uname -s)" == "Linux" ]]; then
-            dest="~/ramdisquedata/bin/Linux/$(uname -m)"
+    
+        if [[ ! -z "$(which ipsw)" ]]; then
+            while true; do
+                clear
+                input "Install blacktop - ipsw on which directory? (1/2/3)"
+                echo " 1) /usr/local/bin"
+                echo " 2) /usr/bin"
+                input "Sudo is required."
+                input "Enter a number (1/2/3):"
+                read ipsw
+                if [[ $ipsw == 1 ]]; then
+                    log "Will install it to /usr/local/bin"
+                    dest="/usr/local/bin"
+                    sleep 1
+                    break
+                elif [[ $ipsw == 2 ]]; then
+                    log "Will install it to /usr/bin"
+                    dest="/usr/bin"
+                    sleep 1
+                    break
+                else
+                    error "1, 2 or 3 plz!"
+                    sleep 2
+                fi
+            done
+            useproxy
+            log "Getting ipsw..."
+            curl -LO --progress-bar "$url"
+            log "Decompressing..."
+            tar xzvf "$asset"
+            log "Installing..."
+            if [[ $ipsw == 1 || $ipsw == 2 ]]; then
+                sleep 1
+                log "Please type your sudo password."
+                sudo mv ipsw "$dest/ipsw"
+            fi
         fi
-            
-        while true; do
-            clear
-            input "Install blacktop - ipsw on which directory? (1/2/3)"
-            echo " 1) /usr/local/bin"
-            echo " 2) /usr/bin"
-            if [[ "$(uname -s)" == "Darwin" ]]; then
-                echo " 3) Inside the Application"
-            elif [[ "$(uname -s)" == "Linux" ]]; then
-                echo " 3) Inside ~/ramdisquedata"
-            fi
-            log "For users don't really use (or don't even know what is) it, please select option 3."
-            log "Option 1/2 requires echo "$linuxPassword" | sudo -S."
-            input "Enter a number (1/2/3):"
-            read ipsw
-            if [[ $ipsw == 1 ]]; then
-                log "Will install it to /usr/local/bin"
-                dest="/usr/local/bin"
-                sleep 1
-                break
-            elif [[ $ipsw == 2 ]]; then
-                log "Will install it to /usr/bin"
-                dest="/usr/bin"
-                sleep 1
-                break
-            elif [[ $ipsw == 3 ]]; then
-                log "Set install directory to application inside"
-                sleep 1
-                break
-            else
-                error "1, 2 or 3 plz!"
-                sleep 2
-            fi
-        done
-        useproxy
-        log "Getting ipsw..."
-        curl -LO --progress-bar "$url"
-        log "Installing..."
-        if [[ $ipsw == 1 || $ipsw == 2 ]]; then
-            sleep 1
-            log "You selected /usr(/local)/bin. echo "$linuxPassword" | sudo -S is required."
-            echo "$linuxPassword" | sudo -S cp ipsw "$dest/ipsw"
-        elif [[ $ipsw == 3 ]]; then
-            cp ipsw "$dest/ipsw"
+        if [[ -z "$(which ipsw)" ]]; then
+            error "Install failed. You might gonna move the ipsw binary to destination path by hand."
         fi
         log "All deps are installed!"
     else
@@ -386,7 +347,7 @@ elif [[ $imuser == 0 ]]; then
                 log "No python3 detected. Install it via Homebrew, MacPorts or .pkg installer?"
                 log "To compile universal2 apps, please use selection 3!"
                 echo " 1) -> Homebrew (brew install python3)"
-                echo " 2) -> MacPorts (echo "$linuxPassword" | sudo -S port install python3)"
+                echo " 2) -> MacPorts (sudo port install python3)"
                 echo " 3) -> .pkg Installer (curl url && installer)"
                 echo " 4) -> About..."
                 input "Select your option:"
@@ -409,12 +370,12 @@ elif [[ $imuser == 0 ]]; then
                     read ans2
                     if [[ -z "$ans2" ]]; then
                         log "Beginning install..."
-                        echo "$linuxPassword" | sudo -S port install python3 && break 
+                        sudo port install python3 && break 
                     else
                         log "Alright then...exit"
                     fi
                 elif [[ $ans == 3 ]]; then
-                    log "This will download the installer .pkg from python.org and install it via installer. echo "$linuxPassword" | sudo -S is also required."
+                    log "This will download the installer .pkg from python.org and install it via installer. sudo is also required."
                     log "If you wanna compile a universal2 application, this is your choice."
                     log "$contorstop"
                     read ans3
@@ -435,13 +396,13 @@ elif [[ $imuser == 0 ]]; then
                     read -s
                 else
                     log "1, 2, 3, 4 plz!"
-                    sleep 3
+                    sleep 2
                 fi
             done
         fi
 
         log "python3 should be installed."
-        sleep 5
+        sleep 2
 
         if [[ $ansvenv = 1 ]]; then
             setVenv
@@ -458,7 +419,7 @@ elif [[ $imuser == 0 ]]; then
             if [[ "$anspip" == 1 ]]; then
                 log "Checking install status..."
                 sleep 1
-                if [[ -z "$(python3 -m pip list | grep PyQt6)" ||  -z "$(python3 -m pip list | grep PyInstaller)" ]]; then
+                if [[ -z "$(python3 -m pip list | grep PyQt6)" || -z "$(python3 -m pip list | grep pyinstaller)" ]]; then
                     log "Starting install..."
                     python3 -m pip install PyQt6 && log "PyQt6 installed successfully!" && sleep 2
                     python3 -m pip install PyInstaller && log "PyInstaller installed successfully!" && sleep 2
@@ -481,7 +442,7 @@ elif [[ $imuser == 0 ]]; then
             elif [[ "$anspip" == 3 ]]; then
                 log "Checking install status..."
                 sleep 1
-                if [[ -z "$(python3 -m pip list | grep PyQt6)" ||  -z "$(python3 -m pip list | grep PyInstaller)" || -z "$(python3 -m pip list | grep pyte)" || -z "$(python3 -m pip list | grep pexpect)" || -z "$(python3 -m pip list | grep ptyprocess)" || -z "$(python3 -m pip list | grep tkmacosx)" ]]; then
+                if [[ -z "$(python3 -m pip list | grep PyQt6)" || -z "$(python3 -m pip list | grep pyinstaller)" || -z "$(python3 -m pip list | grep pyte)" || -z "$(python3 -m pip list | grep pexpect)" || -z "$(python3 -m pip list | grep ptyprocess)" || -z "$(python3 -m pip list | grep tkmacosx)" ]]; then
                     log "Starting install..."
                     python3 -m pip install PyQt6 && log "PyQt6 installed successfully!" && sleep 2
                     python3 -m pip install PyInstaller && log "PyInstaller installed successfully!" && sleep 2
@@ -494,61 +455,96 @@ elif [[ $imuser == 0 ]]; then
                 break
             else
                 error "Please type a number, and press Enter (1, 2, 3 or 4)!"
-                sleep 4
+                sleep 2
             fi
         done
-        if [[ -z "$(python3 -m pip list | grep pyimg4)" || "$(python3 -m pip list | grep capstone)" || "$(python3 -m pip list | grep Pillow)" ]]; then
+        if [[ -z "$(python3 -m pip list | grep pyimg4)" || -z "$(python3 -m pip list | grep capstone)" || -z "$(python3 -m pip list | grep Pillow)" ]]; then
             log "GUI deps are all set, installing usbliter8 ramdisk python deps..."
             if [[ $setvenv == 1 ]]; then
                 warn "You can only test usbliter8 ramdisks when venv is loaded!"
-                sleep 4
+                sleep 3
             fi
             python3 -m pip install pyimg4 && log "pyimg4 installed successfully!" && sleep 2
             python3 -m pip install capstone && log "capstone installed successfully!" && sleep 2
             python3 -m pip install Pillow && log "Pillow installed successfully!" && sleep 2
         fi
+        if [[ -z "$(python3 -m pip list | grep dmgbuild)" ]]; then
+            while true; do
+                clear
+                input "Do you want to install dmgbuild via pip to create distribution packages? (1 for yes, 0 for no)"
+                read dbuild
+                if [[ $dbuild == 1 ]]; then
+                    log "Will install dmgbuild for building dmg installers."
+                    swver="$(sw_vers -productVersion)"
+                    getver="$(echo "$swver" | cut -d. -f1)"
+                    if [[ $getver -le 12 ]]; then
+                        log "Detected software platform on $swver, cannot use dmgbuild 2.0+ because it's using 'diskutil image' subcommand instead of 'hdiutil', which is unsupported on Monterey, installing 1.6.7..."
+                        sleep 3
+                        python3 -m pip install "dmgbuild==1.6.7" && log "Install completed!"
+                    else
+                        python3 -m pip install dmgbuild && log "Install completed!"
+                    fi
+                    break
+                elif [[ $dbuild == 2 ]]; then
+                    log "Will not install dmgbuild via pip."
+                    break
+                else
+                    error "1 or 2 plz!"
+                    sleep 2
+                fi
+            done
+        fi
 
         log "All python deps are all set!"
         sleep 1
-        while true; do
-            clear
-            input "Install blacktop - ipsw on which directory? (1/2/3)"
-            echo " 1) /usr/local/bin"
-            echo " 2) /usr/bin"
-            echo " 3) $(pwd)/bin/Darwin"
-            log "For devs don't really use (or don't even know what is) it, please select option 3."
-            log "Option 1/2 requires echo "$linuxPassword" | sudo -S."
-            input "Enter a number (1/2/3):"
-            read ipswmac
-            if [[ $ipswmac == 1 ]]; then
-                log "Will install it to /usr/local/bin"
-                dest="/usr/local/bin"
+        if [[ ! -z "$(which ipsw)" || ! -z "$(pwd)/bin/Darwin/ipsw" ]]; then
+            while true; do
+                clear
+                input "Install blacktop - ipsw on which directory? (1/2/3)"
+                echo " 1) /usr/local/bin"
+                echo " 2) /usr/bin"
+                echo " 3) $(pwd)/bin/Darwin"
+                log "For devs don't really use (or don't even know what is) it, please select option 3."
+                log "Option 1/2 requires sudo."
+                input "Enter a number (1/2/3):"
+                read ipswmac
+                if [[ $ipswmac == 1 ]]; then
+                    log "Will install it to /usr/local/bin"
+                    dest="/usr/local/bin"
+                    sleep 1
+                    break
+                elif [[ $ipswmac == 2 ]]; then
+                    log "Will install it to /usr/bin"
+                    dest="/usr/bin"
+                    sleep 1
+                    break
+                elif [[ $ipswmac == 3 ]]; then
+                    log "Will install to $(pwd)/bin/Darwin"
+                    sleep 1
+                    break
+                else
+                    error "1, 2 or 3 plz!"
+                    sleep 2
+                fi
+            done
+            useproxy
+            log "Getting ipsw..."
+            curl -LO --progress-bar "$url"
+            log "Decompressing..."
+            tar xzvf "$asset"
+            log "Installing..."
+            if [[ $ipswmac == 1 || $ipswmac == 2 ]]; then
                 sleep 1
-                break
-            elif [[ $ipswmac == 2 ]]; then
-                log "Will install it to /usr/bin"
-                dest="/usr/bin"
-                sleep 1
-                break
+                log "You selected /usr(/local)/bin. sudo is required."
+                sudo mv ipsw "$dest/ipsw"
             elif [[ $ipswmac == 3 ]]; then
-                log "Will install to $(pwd)/bin/Darwin"
-                sleep 1
-                break
-            else
-                error "1, 2 or 3 plz!"
-                sleep 2
+                mv ipsw ./bin/Darwin/ipsw
             fi
-        done
-        useproxy
-        log "Getting ipsw..."
-        curl -LO --progress-bar "$url"
-        log "Installing..."
-        if [[ $ipswmac == 1 || $ipswmac == 2 ]]; then
-            sleep 1
-            log "You selected /usr(/local)/bin. echo "$linuxPassword" | sudo -S is required."
-            echo "$linuxPassword" | sudo -S cp ipsw "$dest/ipsw"
-        elif [[ $ipswmac == 3 ]]; then
-            cp ipsw ./bin/Darwin/ipsw
+            if [[ -z "$(which ipsw)" && -z "$(pwd)/bin/Darwin/ipsw" ]]; then
+                error "Install failed. You might gonna move the ipsw binary to destination path by hand."
+            fi
+            log "Cleaning up..."
+            rm -rf manpages completions LICENSE config.example.yml "$asset"
         fi
         log "Dependencies should now be configured. You may now start debugging!"
     elif [[ "$(uname -s)" == "Linux" ]]; then
@@ -559,7 +555,7 @@ elif [[ $imuser == 0 ]]; then
         fi
         log "python3 should be installed."
         sleep 2
-        if [[ -z "$(python3 -m pip list | grep PyQt6)" ||  -z "$(python3 -m pip list | grep PyInstaller)" ]]; then
+        if [[ -z "$(python3 -m pip list | grep PyQt6)" || -z "$(python3 -m pip list | grep pyinstaller)" ]]; then
             while true; do
                 clear
                 input "Do you want to install the required packages via package manager or via pip?"
@@ -603,35 +599,37 @@ elif [[ $imuser == 0 ]]; then
         fi
 
         log "All python deps are all set!"
-        while true; do
-            clear
-            input "Install blacktop - ipsw on which directory? (1/2/3)"
-            echo " 1) /usr/local/bin"
-            echo " 2) /usr/bin"
-            echo " 3) $(pwd)/bin/Linux/your_arch"
-            log "For devs don't really use (or don't even know what is) it, please select option 3."
-            log "Option 1/2 requires echo "$linuxPassword" | sudo -S."
-            input "Enter a number (1/2/3):"
-            read ipswlinux
-            if [[ $ipswlinux == 1 ]]; then
-                log "Will install it to /usr/local/bin"
-                dest="/usr/local/bin"
-                sleep 1
-                break
-            elif [[ $ipswlinux == 2 ]]; then
-                log "Will install it to /usr/bin"
-                dest="/usr/bin"
-                sleep 1
-                break
-            elif [[ $ipswlinux == 3 ]]; then
-                log "Will install to $(pwd)/bin/Linux/your_arch"
-                sleep 1
-                break
-            else
-                error "1, 2 or 3 plz!"
-                sleep 2
-            fi
-        done
+        if [[ -z "$(which ipsw)" || -z "$(pwd)/bin/Linux/$(uname -m)/ipsw" ]]; then
+            while true; do
+                clear
+                input "Install blacktop - ipsw on which directory? (1/2/3)"
+                echo " 1) /usr/local/bin"
+                echo " 2) /usr/bin"
+                echo " 3) $(pwd)/bin/Linux/$(uname -m)"
+                log "For devs don't really use (or don't even know what is) it, please select option 3."
+                log "Option 1/2 requires sudo."
+                input "Enter a number (1/2/3):"
+                read ipswlinux
+                if [[ $ipswlinux == 1 ]]; then
+                    log "Will install it to /usr/local/bin"
+                    dest="/usr/local/bin"
+                    sleep 1
+                    break
+                elif [[ $ipswlinux == 2 ]]; then
+                    log "Will install it to /usr/bin"
+                    dest="/usr/bin"
+                    sleep 1
+                    break
+                elif [[ $ipswlinux == 3 ]]; then
+                    log "Will install to $(pwd)/bin/Linux/your_arch"
+                    sleep 1
+                    break
+                else
+                    error "1, 2 or 3 plz!"
+                    sleep 2
+                fi
+            done
+        fi
         useproxy
         log "Getting ipsw..."
         curl -LO --progress-bar "$url2"
@@ -640,15 +638,20 @@ elif [[ $imuser == 0 ]]; then
         log "Installing..."
         if [[ $ipswlinux == 1 || $ipswlinux == 2 ]]; then
             sleep 1
-            log "You selected /usr(/local)/bin. echo "$linuxPassword" | sudo -S is required."
-            echo "$linuxPassword" | sudo -S cp ipsw "$dest/ipsw"
+            log "You selected /usr(/local)/bin. sudo is required."
+            sudo mv ipsw "$dest/ipsw"
         elif [[ $ipswlinux == 3 ]]; then
             if [[ "$(uname -m)" == "x84_64" ]]; then
-                cp ipsw ./bin/Linux/x86_64/ipsw
+                mv ipsw ./bin/Linux/x86_64/ipsw
             elif [[ "$(uname -m)" == "arm64" ]]; then
-                cp ipsw ./bin/Linux/arm64/ipsw
+                mv ipsw ./bin/Linux/arm64/ipsw
             fi
         fi
+        if [[ -z "$(which ipsw)" && -z "$(pwd)/bin/Linux/$(uname -m)/ipsw" ]]; then
+            error "Install failed. You might gonna move the ipsw binary to destination path by hand."
+        fi
+        log "Cleaning up..."
+        rm -rf manpages completions LICENSE config.example.yml "$asset2"
         log "Dependencies should now be configured. You may now start debugging!"
     else
         error "This OS does not support this tool!"

@@ -9,15 +9,15 @@ color_B=$(tput setaf 12)
 color_Y=$(tput setaf 208)
 color_N=$(tput sgr0)
 
-code() { echo "${color_B}    ${1}${color_N}"; }
-log() { echo "${color_G}[*] ${1}${color_N}"; }
-warn() { echo "${color_Y}[WARNING] ${1}${color_N}"; }
-input() { echo "${color_Y}[Input] ${1}${color_N}"; }
-error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
+code()   { echo "${color_B}    ${1}${color_N}"; }
+log()    { echo "${color_G}[*] ${1}${color_N}"; }
+warn()   { echo "${color_Y}[WARNING] ${1}${color_N}"; }
+input()  { echo "${color_B}${1}${color_N}"; }
+error()  { echo "${color_R}[ERROR] ${1}${color_N}"; }
 
 # If there's a new feature update that requires replacing python binary for macOS, 
 # set this to 1 to replace the R.app/C/MacOS/Ramdisque binary
-replacebin=0
+replacebin=1
 
 useproxy() {
     input "Use Github proxy? (Enable this if you're a Chinese user) [y/n]"
