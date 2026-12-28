@@ -76,7 +76,7 @@ Python 3 is needed for all platforms, download and install Python on macOS for C
 
 To use usbliter8 ramdisks on macOS, please run this command and select "User branch":
 
-```bash -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/devtools/setup.sh)"``` 
+```bash -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/devtools/setup.sh)"``` 
 
 ## For Users & Devs...
 
