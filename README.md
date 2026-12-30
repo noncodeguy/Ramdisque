@@ -3,7 +3,7 @@
 SSH Ramdisk unified in a graphical user interface form, supports all BootROM-vulnerable devices.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/demoimage/PyQt6%20-%20macOS/main.png" alt="Ramdisque PyQt6 - macOS" width="508" height="368">
+  <img src="https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/demoimage/PyQt6%20-%20macOS/main.png" alt="Ramdisque PyQt6 - macOS" width="508">
 </p>
 
 ## Supported Platforms
