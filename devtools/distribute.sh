@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR" || exit 1
 cd ..
@@ -276,6 +275,7 @@ elif [[ "$(uname -s)" == "Linux" ]]; then
   fi
   log "Creating distribution package..."
   mkdir releaselinux
+  mkdir releaselinux/.appconfig
   mkdir releaselinux/ramdisquedata
   mkdir releaselinux/ramdisquedata/Ramdisk
   mkdir -p "releaselinux/ramdisquedata/Ramdisk/bin/Linux/$(uname -m)"

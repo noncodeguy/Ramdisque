@@ -2,11 +2,13 @@
 
 SSH Ramdisk unified in a graphical user interface form, supports all BootROM-vulnerable devices.
 
-If you encountered any problem(s), please file me an issue on GitHub, it will be solved.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/demoimage/PyQt6%20-%20macOS/main.png" alt="Ramdisque PyQt6 - macOS" width="600">
+</p>
 
 ## Supported Platforms
 
-#### Supported Platform: macOS on both Intel & Apple Silicon, and Linux on x86_64 
+#### Supported Platforms: macOS on both Intel & Apple Silicon, and Linux on x86_64, arm64 Linux users please scroll down.
 
 #### Supported Devices: iPhone 2G - A13 Processors. A12X/Z and A14+ will never be supported until another BootROM PoC releases.
 
@@ -24,11 +26,35 @@ This tool contains:
 
 Basic Ramdisk creating/booting 
 
-SSH session after booting ramdisk in a new terminal window (only compatible with macOS by now)
+SSH session after booting ramdisk in a new terminal window
 
 DFU erase, Ramdisk erase, TrollStore installation, device data/disk management, file dumping, legacy jailbreak, OTA/Reset disabling...
 
-..and some extra sinister stuffs such as MobileGestalt Bypass, removing Setup.app and disabling thermal monitor. 
+...and some extra sinister stuffs such as MobileGestalt Bypass, removing Setup.app and disabling thermal monitor. 
+
+## Troubleshooting
+
+Encountered any problems? Click [how to use this thing] button, it listed the problems that I encountered most.
+
+Still not helping? File me an issue!
+
+Essential contents for your issue: 
+
+Close-up description of what you've encountered
+
+Full logs when running the app (could be copied from the "In progress..." box)
+
+A screenshot (optional)
+
+If logs you copied aren't helping, try run this in a terminal window on macOS: 
+
+```bash
+/path/to/your/Ramdisque.app/Contents/MacOS/Ramdisque
+```
+
+Same as Linux. This will increase verbosity and may reveal more hidden issues.
+
+#### All issues without descriptions or anything relevant, WILL BE CLOSED AS INVALID.
 
 ## Extensively (not really) tested on...
 
@@ -72,11 +98,15 @@ TrollStore installing (2 methods), legacy jailbreaking
 
 Python 3 is needed for all platforms, download and install Python on macOS for Catalina and above: 
 
-```curl -sLO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg```
+```bash
+curl -sLO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg
+```
 
 To use usbliter8 ramdisks on macOS, please run this command and select "User branch":
 
-```bash -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/devtools/setup.sh)"``` 
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/devtools/setup.sh)"
+``` 
 
 ## For Users & Devs...
 

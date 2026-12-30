@@ -854,12 +854,6 @@ class MainPage(QWidget):
             l7.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
             self.buttons.append(btn)
 
-        self.version = QLabel("v1.0", w7)
-        self.version.setFont(sub_font)
-        self.version.setStyleSheet("color: #8E8E93;")
-        self.version.setGeometry(600 - 40 - 15, 190 - 20 - 15, 40, 20)
-        self.version.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
         root.addWidget(w7)
 
     def act_check_update(self):

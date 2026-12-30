@@ -51,6 +51,8 @@ updateDarwin() {
         killall Ramdisque
     fi
     useproxy
+    log "Bugfix for this update: Icons paths incorrectly detected"
+    log "New features for this update: n/a"
     input "Continue with an Enter"
     read -s
     log "Downloading update..."
