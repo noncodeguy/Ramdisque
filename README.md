@@ -3,7 +3,7 @@
 SSH Ramdisk unified in a graphical user interface form, supports all BootROM-vulnerable devices.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/demoimage/PyQt6%20-%20macOS/main.png" alt="Ramdisque PyQt6 - macOS" width="600">
+  <img src="https://raw.githubusercontent.com/noncodeguy/Ramdisque/main/demoimage/PyQt6%20-%20macOS/main.png" alt="Ramdisque PyQt6 - macOS" width="508" height="368">
 </p>
 
 ## Supported Platforms
@@ -96,10 +96,10 @@ TrollStore installing (2 methods), legacy jailbreaking
 
 ## Dependencies
 
-Python 3 is needed for all platforms, download and install Python on macOS for Catalina and above: 
+Python 3 is needed for all platforms, download Python on macOS for Catalina and above: 
 
 ```bash
-curl -sLO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg
+curl -LO --progress-bar https://www.python.org/ftp/python/3.15.2/python-3.15.2-macos11.pkg
 ```
 
 To use usbliter8 ramdisks on macOS, please run this command and select "User branch":
