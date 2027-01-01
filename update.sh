@@ -15,9 +15,12 @@ warn()   { echo "${color_Y}[WARNING] ${1}${color_N}"; }
 input()  { echo "${color_B}${1}${color_N}"; }
 error()  { echo "${color_R}[ERROR] ${1}${color_N}"; }
 
-# If there's a new feature update that requires replacing python binary for macOS, 
-# set this to 1 to replace the R.app/C/MacOS/Ramdisque binary
+# If there's a new feature update that requires replacing python binary, 
+# set this to 1 to replace the binary
 replacebin=1
+
+# file name to check if it's updated already
+updated=updated1
 
 useproxy() {
     while true; do
@@ -37,11 +40,30 @@ useproxy() {
     done
 }
 
+printBugfix() {
+    input "2027.1.1"
+    input "fix: icon path fix for applications"
+    input "hotfix: 32-bit ramdisks unable to boot on A5(X) devices using kDFU"
+    input "hotfix: A9(X) and below not disabling lzfse encoding on kernelcache"
+    input "hotfix: model - product table mismatched in sshrd64.sh"
+    input "hotfix: incorrect ramdisk path on sshrd64"
+    input "hotfix: BIN variable unbounded with empty string"
+    input "fix: main.sh still goes to DFU tutorial even if user is using an A5(X) device with default kDFU option"
+    input "This is a crucial update. Install this update as soon as you can."
+}
+
+printFeat() {
+    input "nothing (by now)"
+}
+
 updateDarwin() {
-    log "Welcome to Ramdisque update script! This script will download and copy the new files into your application."
-    sleep 2
+    log "Welcome to Ramdisque update script! This script will download and replace the new files into your application."
     input "Drag and drop your Ramdisque application here:"
     read apphere
+    if [[ -n "$(ls "$apphere/Contents/Ramdisk/.appconfig" | grep "$updated")" ]]; then
+        log "Did you just updated?"
+        exit
+    fi
     if [[ $replacebin == 1 ]]; then
         log "Please make sure isn't running right now as it would replace the Ramdisque application binary."
         sleep 3
@@ -50,24 +72,31 @@ updateDarwin() {
         warn "Killing Ramdisque..."
         killall Ramdisque
     fi
-    useproxy
-    log "Bugfix for this update: Icons paths incorrectly detected"
-    log "New features for this update: n/a"
+    log "Bugfixes after 1.0: "
+    printBugfix
+    log "Feature updates after 1.0: "
+    printFeat
     input "Continue with an Enter"
     read -s
+    useproxy
     log "Downloading update..."
-    curl -sLO --progress-bar "$p/update-macos.tar"
+    curl -LO --progress-bar "$p/update-macos.tar.gz"
     log "Removing old files, adding new files..."
-    mv update-macos.tar "$apphere/Contents/update-macos.tar"
-    tar -xvf "$apphere/Contents/update-macos.tar"
+    mv update-macos.tar.gz "$apphere/Contents/update-macos.tar.gz"
+    tar -xzvf "$apphere/Contents/update-macos.tar.gz"
+    touch "$apphere/Contents/Ramdisk/.appconfig/$updated"
     log "Update completed! You may now launch your application to test it out."
 }
 
 updateLinux() {
+    if [[ "$(uname -m)" == "arm64" ]]; then
+        error "In-GUI update does not support Linux on arm64."
+        error "To update, clone the repo and use 'git pull', then run distribute.sh"
+        exit
+    fi
     log "Welcome to Ramdisque update script! This script will download the updated tape archive."
     input "Drag and drop your folder with Ramdisque & ramdisquedata (not JUST ramdisquedata) here:"
     read folder
-    sleep 2
     log "Continue with an Enter."
     read -s
     if [[ $replacebin == 1 ]]; then
@@ -79,20 +108,19 @@ updateLinux() {
         killall Ramdisque
         pkill Ramdisque
     fi
-    useproxy
+    log "Bugfixes of this update: "
+    printBugfix
+    log "New features of this update: "
+    printFeat
     input "Continue with an Enter"
     read -s
+    useproxy
     log "Downloading update..."
-    if [[ "$(uname -m)" == "arm64" ]]; then
-        update="$p/update-arm.tar"
-        upfile="update-arm.tar"
-    else
-        update="$p/update.tar"
-        upfile="update.tar"
-    fi
-    curl -sLO --progress-bar "$update" || error "Failed to get the update. Please check your internet connection."
-    mv "$upfile" "$folder/$upfile"
-    tar xvf "$upfile"
+    curl -LO --progress-bar "$p/update-linux.tar.gz" || error "Failed to get the update. Please check your internet connection."
+    mv update-linux.tar.gz "$folder/update-linux.tar.gz"
+    tar xzvf "$folder/update-linux.tar.gz"
+    mv "$folder/ramdisquedata/Ramdisque" "$folder/Ramdisque"
+    touch "$folder/ramdisquedata/.appconfig/$updated"
     log "Update completed! You may now launch your application to test it out."
 }
 

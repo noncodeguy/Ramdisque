@@ -36,13 +36,6 @@ BUNDLES_DIR="$DIR/resources/patch_32"
 ARCH=$(uname -m)
 bindir="$DIR/bin"
 
-# ---- bspatch 检测（iPod2,1 需要）----
-BSPATCH="$(command -v bspatch 2>/dev/null || true)"
-[[ -z "$BSPATCH" && -x "$BIN/bspatch" ]] && BSPATCH="$BIN/bspatch"
-[[ -z "$BSPATCH" ]] && warn "bspatch not found. iPod2,1 and early S5L8900 processors' build will fail. Install: brew install bsdiff" && exit
-
-[[ ! -d "$BIN" ]] && { echo -e "\033[31m[Error]\033[0m Cannot find binaries directory: $BIN"; exit 1; }
-
 color_R=$(tput setaf 9)
 color_G=$(tput setaf 10)
 color_B=$(tput setaf 12)
@@ -54,6 +47,7 @@ echo_input() { echo "${color_Y}[Input] ${1}${color_N}"; }
 log() { echo "${color_G}[*] ${1}${color_N}"; }
 warn() { echo "${color_Y}[WARNING] ${1}${color_N}"; }
 error() { echo "${color_R}[ERROR] ${1}${color_N}"; }
+fatal() { error "$1"; exit 1; }
 
 file_size() {
     if stat -c%s "$1" >/dev/null 2>&1; then
@@ -78,6 +72,14 @@ else
     error "Unsupported OS!"
     exit
 fi
+
+
+# ---- bspatch 检测（iPod2,1 需要）----
+BSPATCH="$(command -v bspatch 2>/dev/null || true)"
+[[ -z "$BSPATCH" && -x "$BIN/bspatch" ]] && BSPATCH="$BIN/bspatch"
+[[ -z "$BSPATCH" ]] && warn "bspatch not found. iPod2,1 and early S5L8900 processors' build will fail. Install: brew install bsdiff" && exit
+
+[[ ! -d "$BIN" ]] && { echo -e "\033[31m[Error]\033[0m Cannot find binaries directory: $BIN"; exit 1; }
 
 if [ "$(uname -s)" == "Linux" ]; then
     for _libdir in \
@@ -384,22 +386,127 @@ fwkey_ivkey() {
     fi
 }
 
+# ===== 跨平台 plist 解析 =====
+# macOS: /usr/bin/plutil（系统自带）
+# Linux: PlistBuddy（用户自备二进制，放在 $BIN/ 或 PATH 中）
+#   - keypath 分隔符差异：plutil 用 '.'，PlistBuddy 用 ':'
+#   - 无 python 依赖
+
+_PB_BIN=""
+
+find_plistbuddy() {
+    if [[ -n "$_PB_BIN" ]]; then
+        printf '%s\n' "$_PB_BIN"
+        return 0
+    fi
+    for c in \
+        "$BIN/PlistBuddy" \
+        "$BIN/plistbuddy" \
+        "$bindir/PlistBuddy" \
+        "$bindir/plistbuddy"; do
+        if [[ -x "$c" ]]; then
+            _PB_BIN="$c"
+            printf '%s\n' "$_PB_BIN"
+            return 0
+        fi
+    done
+    if command -v PlistBuddy >/dev/null 2>&1; then
+        _PB_BIN="$(command -v PlistBuddy)"
+        printf '%s\n' "$_PB_BIN"
+        return 0
+    fi
+    if command -v plistbuddy >/dev/null 2>&1; then
+        _PB_BIN="$(command -v plistbuddy)"
+        printf '%s\n' "$_PB_BIN"
+        return 0
+    fi
+    return 1
+}
+
+_require_plistbuddy() {
+    if ! find_plistbuddy >/dev/null 2>&1; then
+        fatal "PlistBuddy not found. Place a Linux build of PlistBuddy in $BIN/ (or in PATH)"
+    fi
+}
+
+# 点分隔 keypath → PlistBuddy 冒号路径
+# "BuildIdentities.0.Manifest.RestoreRamdisk.Info.Path"
+#   → ":BuildIdentities:0:Manifest:RestoreRamdisk:Info:Path"
+_to_pb_path() {
+    local kp="$1"
+    printf ':%s' "${kp//./:}"
+}
+
+plist_valid() {
+    local file="$1"
+    local keypath="${2:-}"
+    [[ -s "$file" ]] || return 1
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        if [[ -n "$keypath" ]]; then
+            /usr/bin/plutil -extract "$keypath" xml1 -o /dev/null "$file" 2>/dev/null
+        else
+            /usr/bin/plutil -lint "$file" >/dev/null 2>&1
+        fi
+    else
+        _require_plistbuddy
+        local pb
+        pb="$(find_plistbuddy)"
+        if [[ -n "$keypath" ]]; then
+            "$pb" -c "Print $(_to_pb_path "$keypath")" "$file" >/dev/null 2>&1
+        else
+            "$pb" -c "Print" "$file" >/dev/null 2>&1
+        fi
+    fi
+}
+
+plist_extract() {
+    local file="$1" keypath="$2"
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        /usr/bin/plutil -extract "$keypath" raw -o - "$file" 2>/dev/null
+    else
+        _require_plistbuddy
+        local pb out
+        pb="$(find_plistbuddy)"
+        out=$("$pb" -c "Print $(_to_pb_path "$keypath")" "$file" 2>/dev/null) || return 1
+        # Linux 移植版 PlistBuddy 对 string 值输出带双引号，剥掉首尾各一个
+        # （没有引号时 ${out#"..."} / ${out%"..."} 原样返回，无害）
+        out="${out#\"}"
+        out="${out%\"}"
+        printf '%s\n' "$out"
+    fi
+}
+
 get_irec_field() {
     local key="$1"
     echo "$IREC_OUT" | grep "^${key}:" | cut -d: -f2- | tr -d '[:space:]'
 }
 
 checkkdfu() {
-    local IREC_OUT 
-    local srtg 
+    local IREC_OUT
+    local srtg
     local ecidcheck
-    IREC_OUT=$("$BIN"/irecovery -q 2>/dev/null)
-    srtg=$(echo "$IREC_OUT" | grep '^SRTG:' | cut -d: -f2- | tr -d '[:space:]')
-    ecidcheck=$(echo "$IREC_OUT" | grep '^ECID:' | cut -d: -f2- | tr -d '[:space:]')
-    if [ -z "$srtg" ] && [ -n "$ecidcheck" ]; then
-        log "No SRTG detected, already pwned iBSS, Successfully entered kDFU mode, continuing..."
+    local mode
+    local nonc
+    warn "If the log prints 'ERROR: Unable to connect to device', it means your device is NOT in kDFU mode, not connected properly or still in Normal mode."
+    IREC_OUT=$("$BIN"/irecovery -q || true)
+    if [ -z "$IREC_OUT" ]; then
+        error "irecovery returned nothing — device not connected or not in DFU/kDFU mode"
+        exit 1
+    fi
+    srtg=$(echo "$IREC_OUT" | grep '^SRTG:' | cut -d: -f2- | tr -d '[:space:]' || true)
+    ecidcheck=$(echo "$IREC_OUT" | grep '^ECID:' | cut -d: -f2- | tr -d '[:space:]' || true)
+    mode=$(echo "$IREC_OUT" | grep '^MODE:' | cut -d: -f2- | tr -d '[:space:]' || true)
+    nonc=$(echo "$IREC_OUT" | grep '^NONC:' | cut -d: -f2- | tr -d '[:space:]' || true)
+    # SRTG 为 "N/A" 或空 → 没有 iBoot 上报的 SRTG（iBSS 已被 pwn）
+    # NONC 非空且不是 N/A → iBSS 已加载（普通 DFU 下 BootROM 未必能报 NONC）
+    if { [ -z "$srtg" ] || [ "$srtg" = "N/A" ]; } \
+        && [ -n "$ecidcheck" ] && [ "$ecidcheck" != "N/A" ] \
+        && [ "$mode" = "DFU" ] \
+        && [ -n "$nonc" ] && [ "$nonc" != "N/A" ]; then
+        log "No SRTG (N/A) + NONC present + MODE=DFU → pwned iBSS active, kDFU confirmed, continuing..."
     else
-        error "Not in kDFU...It could be a bug or maybe your device is taking a nap, press power button to wake it up!"
+        error "Not in kDFU (MODE=${mode:-?} SRTG=${srtg:-?} ECID=${ecidcheck:-?} NONC=${nonc:-?})"
+        error "It could be a bug or maybe your device is taking a nap, press power button to wake it up!"
         exit 1
     fi
 }
@@ -791,28 +898,28 @@ build_ramdisk() {
         have_bm=0; have_rp=0
         if "$BIN/pzb" -g BuildManifest.plist "$ipsw_url" < /dev/null 2>/dev/null \
             && [[ -s BuildManifest.plist ]] \
-            && /usr/bin/plutil -extract 'BuildIdentities.0' xml1 -o /dev/null BuildManifest.plist 2>/dev/null; then
+            && plist_valid BuildManifest.plist 'BuildIdentities.0'; then
             have_bm=1
             log "[ok] BuildManifest.plist ($(file_size BuildManifest.plist) bytes)"
         fi
         if "$BIN/pzb" -g Restore.plist "$ipsw_url" < /dev/null 2>/dev/null \
             && [[ -s Restore.plist ]] \
-            && /usr/bin/plutil -p Restore.plist >/dev/null 2>&1; then
+            && plist_valid Restore.plist; then
             have_rp=1
             log "[ok] Restore.plist ($(file_size Restore.plist) bytes)"
         fi
         [[ $have_bm -eq 0 && $have_rp -eq 0 ]] && \
-            error "Neither BuildManifest.plist nor Restore.plist could be extracted from IPSW"
+            fatal "Neither BuildManifest.plist nor Restore.plist could be extracted from IPSW"
 
         # ---------- 2. 从两个 plist 里抽值，谁有就用谁 ----------
         RD_NAME=""; KC_NAME=""; DT_NAME=""
 
         if [[ $have_bm -eq 1 ]]; then
-            RD_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.RestoreRamDisk.Info.Path'      raw -o - BuildManifest.plist 2>/dev/null || true)
-            KC_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.RestoreKernelCache.Info.Path' raw -o - BuildManifest.plist 2>/dev/null || true)
+            RD_NAME=$(plist_extract BuildManifest.plist 'BuildIdentities.0.Manifest.RestoreRamDisk.Info.Path' || true)
+            KC_NAME=$(plist_extract BuildManifest.plist 'BuildIdentities.0.Manifest.RestoreKernelCache.Info.Path' || true)
             [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && \
-                KC_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.KernelCache.Info.Path'    raw -o - BuildManifest.plist 2>/dev/null || true)
-            DT_NAME=$(/usr/bin/plutil -extract 'BuildIdentities.0.Manifest.DeviceTree.Info.Path'         raw -o - BuildManifest.plist 2>/dev/null || true)
+                KC_NAME=$(plist_extract BuildManifest.plist 'BuildIdentities.0.Manifest.KernelCache.Info.Path' || true)
+            DT_NAME=$(plist_extract BuildManifest.plist 'BuildIdentities.0.Manifest.DeviceTree.Info.Path' || true)
         fi
 
         # 任何一项没拿到 → 从 Restore.plist 补
@@ -821,11 +928,11 @@ build_ramdisk() {
                 "$BIN/pzb" -g Restore.plist "$ipsw_url" < /dev/null 2>/dev/null && have_rp=1 || true
             fi
             if [[ $have_rp -eq 1 ]]; then
-                [[ -z "$RD_NAME" || "$RD_NAME" == "null" ]] && RD_NAME=$(/usr/bin/plutil -extract 'RestoreRamdisk'       raw -o - Restore.plist 2>/dev/null || true)
-                [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && KC_NAME=$(/usr/bin/plutil -extract 'KernelCache'          raw -o - Restore.plist 2>/dev/null || true)
-                [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && KC_NAME=$(/usr/bin/plutil -extract 'KernelCache.Path'     raw -o - Restore.plist 2>/dev/null || true)
-                [[ -z "$DT_NAME" || "$DT_NAME" == "null" ]] && DT_NAME=$(/usr/bin/plutil -extract 'DeviceTree'           raw -o - Restore.plist 2>/dev/null || true)
-                [[ -z "$DT_NAME" || "$DT_NAME" == "null" ]] && DT_NAME=$(/usr/bin/plutil -extract 'DeviceTree.Path'      raw -o - Restore.plist 2>/dev/null || true)
+                [[ -z "$RD_NAME" || "$RD_NAME" == "null" ]] && RD_NAME=$(plist_extract Restore.plist 'RestoreRamdisk' || true)
+                [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && KC_NAME=$(plist_extract Restore.plist 'KernelCache' || true)
+                [[ -z "$KC_NAME" || "$KC_NAME" == "null" ]] && KC_NAME=$(plist_extract Restore.plist 'KernelCache.Path' || true)
+                [[ -z "$DT_NAME" || "$DT_NAME" == "null" ]] && DT_NAME=$(plist_extract Restore.plist 'DeviceTree' || true)
+                [[ -z "$DT_NAME" || "$DT_NAME" == "null" ]] && DT_NAME=$(plist_extract Restore.plist 'DeviceTree.Path' || true)
             fi
         fi
 
@@ -838,25 +945,25 @@ build_ramdisk() {
         KC_NAME=$(basename "${KC_NAME:-}"); [[ "$KC_NAME" == "null" ]] && KC_NAME=""
         DT_NAME=$(basename "${DT_NAME:-}"); [[ "$DT_NAME" == "null" ]] && DT_NAME=""
 
-        [[ -z "$RD_NAME" ]] && error "Cannot resolve RestoreRamdisk (both plists failed)"
-        [[ -z "$KC_NAME" ]] && error "Cannot resolve Kernelcache (both plists failed)"
-        [[ -z "$DT_NAME" ]] && error "Cannot resolve DeviceTree  (both plists failed)"
+        [[ -z "$RD_NAME" ]] && fatal "Cannot resolve RestoreRamdisk (both plists failed)"
+        [[ -z "$KC_NAME" ]] && fatal "Cannot resolve Kernelcache (both plists failed)"
+        [[ -z "$DT_NAME" ]] && fatal "Cannot resolve DeviceTree  (both plists failed)"
 
         log "RestoreRamdisk: $RD_NAME"
         log "Kernelcache:    $KC_NAME"
         log "DeviceTree:     $DT_NAME"
 
-        # ---------- 5. 真正提取三个文件（你之前漏掉的就是这段）----------
+        # ---------- 5. 真正提取三个文件 ----------
         log "Extracting RestoreRamdisk / Kernelcache / DeviceTree..."
-        "$BIN/pzb" -g "$RD_NAME" "$ipsw_url" < /dev/null || error "pzb: $RD_NAME failed"
-        [[ -s "$RD_NAME" ]] || error "$RD_NAME not extracted"
+        "$BIN/pzb" -g "$RD_NAME" "$ipsw_url" < /dev/null || fatal "pzb: $RD_NAME failed"
+        [[ -s "$RD_NAME" ]] || fatal "$RD_NAME not extracted"
 
-        "$BIN/pzb" -g "$KC_NAME" "$ipsw_url" < /dev/null || error "pzb: $KC_NAME failed"
-        [[ -s "$KC_NAME" ]] || error "$KC_NAME not extracted"
+        "$BIN/pzb" -g "$KC_NAME" "$ipsw_url" < /dev/null || fatal "pzb: $KC_NAME failed"
+        [[ -s "$KC_NAME" ]] || fatal "$KC_NAME not extracted"
 
         "$BIN/pzb" -g "Firmware/all_flash/all_flash.${model}.production/$DT_NAME" "$ipsw_url" < /dev/null \
-            || error "pzb: $DT_NAME failed"
-        [[ -s "$DT_NAME" ]] || error "$DT_NAME not extracted"
+            || fatal "pzb: $DT_NAME failed"
+        [[ -s "$DT_NAME" ]] || fatal "$DT_NAME not extracted"
         # 保留原始 kernelcache img3 副本作为 template
         cp "$KC_NAME" Kernelcache.orig
         log "Kernelcache.orig: $(file_size Kernelcache.orig) bytes"
@@ -1001,7 +1108,6 @@ load_ramdisk() {
                 sleep 1
                 [[ $((--n)) -le 0 ]] && error "Timeout waiting for DFU. Put device into DFU mode."
             done
-
             # pwn stage, only handles device pwning/checking
             if [[ $proc == 5 ]]; then
                 if [[ "$checkm8_a5" == "1" || "$is_kdfu" == "1" ]]; then
@@ -1084,57 +1190,57 @@ load_ramdisk() {
                 checkpwn
             fi
         fi
+    fi
     
-        # pwned recovery - iboot branch, only handles ibss/ibec
-        if [[ $is_kdfu == 1 ]]; then
-            log "kDFU = pwned iBSS, skipped iBSS"
-            sleep 0.3
-            log "Sending iBEC..."
-            "$BIN"/irecovery -f iBEC
-            "$BIN"/irecovery -c go
-            checkrec
-        elif [[ $proc == 5 ]]; then
-            log "A5: sending unpacked iBSS..."
-            device_send_unpacked_ibss
-            sleep 2
-            log "Sending iBEC..."
-            "$BIN"/irecovery -f iBEC
-            sleep 1
-            "$BIN"/irecovery -c go
-            checkrec
-        elif [[ "$build" == 7* || "$build" == 8* ]] && [[ "$device" != iPad* ]]; then
-            log "Sending iBSS..."
-            "$BIN/irecovery" -f iBSS
-            sleep 2
-            log "Non-iPad iOS 3/4: skipping iBEC, waiting for Recovery..."
-            checkrec
-        elif [[ "$device" == "iPad1,1" && "$build" != 9* ]]; then
-            log "iPad1,1 non-iOS-5 (build=$build): sending pwnediBSS.dfu + iBEC"
-            [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu missing, rebuild with patch_ibss"
-            "$BIN/irecovery" -f pwnediBSS.dfu
-            sleep 2
-            log "Sending iBEC..."
-            "$BIN/irecovery" -f iBEC
-            sleep 1
-            "$BIN"/irecovery -c go
-            checkrec
-        elif [[ $proc = 6 ]]; then
-            device_send_unpacked_ibss
-            device_srtg="$(echo "$idi_output" | awk '/^SRTG/ {print $2}')"
-            if [[ $device_srtg != "iBoot"* ]]; then
-                log "Found device in pwned iBSS mode."
-            else
-                device_pwnerror
-            fi
+    # pwned recovery - iboot branch, only handles ibss/ibec
+    if [[ $is_kdfu == 1 ]]; then
+        log "kDFU = pwned iBSS, skipped iBSS"
+        sleep 0.3
+        log "Sending iBEC..."
+        "$BIN"/irecovery -f iBEC
+        "$BIN"/irecovery -c go
+        checkrec
+    elif [[ $proc == 5 ]]; then
+        log "A5: sending unpacked iBSS..."
+        device_send_unpacked_ibss
+        sleep 2
+        log "Sending iBEC..."
+        "$BIN"/irecovery -f iBEC
+        sleep 1
+        "$BIN"/irecovery -c go
+        checkrec
+    elif [[ "$build" == 7* || "$build" == 8* ]] && [[ "$device" != iPad* ]]; then
+        log "Sending iBSS..."
+        "$BIN/irecovery" -f iBSS
+        sleep 2
+        log "Non-iPad iOS 3/4: skipping iBEC, waiting for Recovery..."
+        checkrec
+    elif [[ "$device" == "iPad1,1" && "$build" != 9* ]]; then
+        log "iPad1,1 non-iOS-5 (build=$build): sending pwnediBSS.dfu + iBEC"
+        [[ -s pwnediBSS.dfu ]] || error "pwnediBSS.dfu missing, rebuild with patch_ibss"
+        "$BIN/irecovery" -f pwnediBSS.dfu
+        sleep 2
+        log "Sending iBEC..."
+        "$BIN/irecovery" -f iBEC
+        sleep 1
+        "$BIN"/irecovery -c go
+        checkrec
+    elif [[ $proc = 6 ]]; then
+        device_send_unpacked_ibss
+        device_srtg="$(echo "$idi_output" | awk '/^SRTG/ {print $2}')"
+        if [[ $device_srtg != "iBoot"* ]]; then
+            log "Found device in pwned iBSS mode."
         else
-            log "Sending iBSS..."
-            "$BIN"/irecovery -f iBSS
-            sleep 3
-            log "Sending iBEC..."
-            "$BIN"/irecovery -f iBEC
-            sleep 2
-            checkrec
+            device_pwnerror
         fi
+    else
+        log "Sending iBSS..."
+        "$BIN"/irecovery -f iBSS
+        sleep 3
+        log "Sending iBEC..."
+        "$BIN"/irecovery -f iBEC
+        sleep 2
+        checkrec
     fi
 
     if [[ "$iboot_only" = '0' ]]; then
@@ -1173,7 +1279,6 @@ load_ramdisk() {
 # ==================== 主逻辑控制 ====================
 
 if [[ "$action" == "boot" ]]; then
-    # 只引导
     cd "$WORK" || error "Cannot enter $WORK directory. Please build first!"
     load_ramdisk
 else

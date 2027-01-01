@@ -177,33 +177,65 @@ fwkey_ivkey() {
 
 trap ERR_HANDLER EXIT
 
-# ===== 设备信息检测函数 =====
 get_info_from_normal() {
     if "$bin"/ideviceinfo -s > /dev/null 2>&1; then
         deviceid=$("$bin"/ideviceinfo -s -k ProductType) || return 1
         ecid=$("$bin"/ideviceinfo -s -k UniqueChipID) || return 1
+        check=""
+        replace=""
         case $deviceid in
-            iPhone6,1|iPhone6,2) check="0x8960"; replace="n51ap";;
-            iPad4,1|iPad4,2|iPad4,3) check="0x8960"; replace="j71ap";;
-            iPad4,4|iPad4,5|iPad4,6) check="0x8960"; replace="j85ap";;
-            iPad4,7|iPad4,8|iPad4,9) check="0x8960"; replace="j85map";;
+            # A7
+            iPhone6,1) check="0x8960"; replace="n51ap";;
+            iPhone6,2) check="0x8960"; replace="n53ap";;
+            iPad4,1)  check="0x8960"; replace="j71ap";;
+            iPad4,2)  check="0x8960"; replace="j72ap";;
+            iPad4,3)  check="0x8960"; replace="j73ap";;
+            iPad4,4)  check="0x8960"; replace="j85ap";;
+            iPad4,5)  check="0x8960"; replace="j86ap";;
+            iPad4,6)  check="0x8960"; replace="j87ap";;
+            iPad4,7)  check="0x8960"; replace="j85map";;
+            iPad4,8)  check="0x8960"; replace="j86map";;
+            iPad4,9)  check="0x8960"; replace="j87map";;
+            # A8 / A8X
             iPhone7,1) check="0x7000"; replace="n56ap";;
             iPhone7,2) check="0x7000"; replace="n61ap";;
-            iPad5,1|iPad5,2) check="0x7000"; replace="j96ap";;
-            iPad5,3|iPad5,4) check="0x7001"; replace="j81ap";;
+            iPad5,1)   check="0x7000"; replace="j96ap";;
+            iPad5,2)   check="0x7000"; replace="j97ap";;
+            iPad5,3)   check="0x7001"; replace="j81ap";;
+            iPad5,4)   check="0x7001"; replace="j82ap";;
+            # A9（Samsung 0x8000 / TSMC 0x8003，normal 模式按 ProductType 只能猜默认值）
             iPhone8,1) check="0x8000"; replace="n71ap";;
             iPhone8,2) check="0x8000"; replace="n66ap";;
             iPhone8,4) check="0x8003"; replace="n69ap";;
-            iPad6,3|iPad6,4) check="0x8001"; replace="j127ap";;
-            iPad6,7|iPad6,8) check="0x8001"; replace="j98aap";;
-            iPhone9,1|iPhone9,3) check="0x8010"; replace="d10ap";;
-            iPhone9,2|iPhone9,4) check="0x8010"; replace="d11ap";;
-            iPad6,11|iPad6,12) check="0x8000"; replace="j71sap";;
-            iPhone10,1|iPhone10,4) check="0x8015"; replace="d20ap";;
-            iPhone10,2|iPhone10,5) check="0x8015"; replace="d21ap";;
-            iPhone10,3|iPhone10,6) check="0x8011"; replace="d22ap";;
-            iPod9,1) check="0x8010"; replace="n112ap";;
-            *) return 1;;
+            # A9X
+            iPad6,3) check="0x8001"; replace="j127ap";;
+            iPad6,4) check="0x8001"; replace="j128ap";;
+            iPad6,7) check="0x8001"; replace="j98aap";;
+            iPad6,8) check="0x8001"; replace="j99aap";;
+            # A9 (iPad 5) — TSMC，修正原 j71sap/0x8000 错误
+            iPad6,11) check="0x8003"; replace="j71tap";;
+            iPad6,12) check="0x8003"; replace="j72tap";;
+            # A10
+            iPhone9,1) check="0x8010"; replace="d10ap";;
+            iPhone9,3) check="0x8010"; replace="d101ap";;
+            iPhone9,2) check="0x8010"; replace="d11ap";;
+            iPhone9,4) check="0x8010"; replace="d111ap";;
+            iPod9,1)   check="0x8010"; replace="n112ap";;
+            # A10X
+            iPad7,1) check="0x8011"; replace="j71sap";;
+            iPad7,2) check="0x8011"; replace="j72sap";;
+            iPad7,3) check="0x8011"; replace="j207ap";;
+            iPad7,4) check="0x8011"; replace="j208ap";;
+            iPad7,5) check="0x8010"; replace="j171ap";;
+            iPad7,6) check="0x8010"; replace="j172ap";;
+            # A11 — 修正原 0x8011 / d22ap 错误
+            iPhone10,1) check="0x8015"; replace="d20ap";;
+            iPhone10,4) check="0x8015"; replace="d201ap";;
+            iPhone10,2) check="0x8015"; replace="d21ap";;
+            iPhone10,5) check="0x8015"; replace="d211ap";;
+            iPhone10,3) check="0x8015"; replace="d22ap";;
+            iPhone10,6) check="0x8015"; replace="d221ap";;
+            *) check=""; replace="";;
         esac
         return 0
     fi
@@ -233,6 +265,18 @@ get_info_from_irecovery() {
     fi
 
     [ -n "$deviceid" ] && [ -n "$check" ] && [ -n "$replace" ]
+}
+
+get_cpid_model_from_irecovery() {
+    local out c m
+    out=$("$bin"/irecovery -q 2>/dev/null) || return 1
+    [ -z "$out" ] && return 1
+    c=$(printf '%s\n' "$out" | awk -F': ' '/^CPID:/ {print $2; exit}')
+    m=$(printf '%s\n' "$out" | awk -F': ' '/^MODEL:/ {print $2; exit}')
+    [ -n "$c" ] && [ -n "$m" ] || return 1
+    check="$c"
+    replace="$m"
+    return 0
 }
 
 ver_ge() {
@@ -320,7 +364,23 @@ elif [ "$1" = 'boot' ]; then
     # 选择 ramdisk 目录
     if [[ "$iboot_only" == '0' ]]; then
         if [ -n "$2" ]; then
-            BOOT_DIR="sshramdisk/$2"
+            # $2 可能是：版本号（14.4）、完整目录名（<ecid>-<device>-<ver>）、或路径
+            if [ -d "$2" ]; then
+                BOOT_DIR="$2"
+            elif [ -d "sshramdisk/$2" ]; then
+                BOOT_DIR="sshramdisk/$2"
+            elif [ -d "sshramdisk/${ecid}-${deviceid}-${2}" ]; then
+                BOOT_DIR="sshramdisk/${ecid}-${deviceid}-${2}"
+            else
+                echo_error "No Ramdisk found for '$2'"
+                echo_error "  tried: $2"
+                echo_error "  tried: sshramdisk/$2"
+                echo_error "  tried: sshramdisk/${ecid}-${deviceid}-${2}"
+                echo_text "Available ramdisks:"
+                find sshramdisk -maxdepth 1 -mindepth 1 -type d -exec basename {} \; 2>/dev/null | sed 's/^/    /'
+                exit 1
+            fi
+            echo_text "Selected: $(basename "$BOOT_DIR")"
         else
             BOOT_DIR=$(find sshramdisk -maxdepth 1 -type d -name "${ecid}-${deviceid}-*" 2>/dev/null | sort | tail -n 1)
             if [ -z "$BOOT_DIR" ]; then
@@ -343,7 +403,9 @@ elif [ "$1" = 'boot' ]; then
         fi
         if [ ! -e "$BOOT_DIR/$replace" ]; then
             echo_error "Ramdisk model does not match device model, please re-create ramdisk!"
-            exit
+            echo_error "device MODEL (irecovery): $replace"
+            echo_error "markers in $(basename "$BOOT_DIR"): $(find "$BOOT_DIR" -maxdepth 1 -name '*ap' -exec basename {} \; 2>/dev/null | tr '\n' ' ')"
+            exit 1
         fi
     
 
@@ -427,13 +489,21 @@ fi
 
 # ===== 设备信息获取：正常模式 → DFU/Recovery → 报错 =====
 if get_info_from_normal; then
-    echo_text "Detected via ideviceinfo: ${deviceid} (BoardID: ${replace}, CPID: ${check})"
+    echo_text "Detected via ideviceinfo: ${deviceid} (CPID: ${check:-?}, BoardID: ${replace:-?})"
+    if [ -z "$check" ] || [ -z "$replace" ]; then
+        if get_cpid_model_from_irecovery; then
+            echo_text "Filled CPID/MODEL via irecovery: ${check} / ${replace}"
+        else
+            echo_error "Unknown device ${deviceid} (not in case table), and irecovery cannot read CPID/MODEL."
+            echo_error "Put device in DFU/recovery mode and retry."
+            exit 1
+        fi
+    fi
 elif get_info_from_irecovery; then
     echo_text "Detected via irecovery: ${deviceid} (BoardID: ${replace}, CPID: ${check})"
 else
     echo_error "Cannot detect device."
     echo_error "Connect the device in normal mode (trusted) or DFU/Recovery, then retry."
-    echo_error "Usage: ./sshrd64.sh <version>"
     exit 1
 fi
 
@@ -673,9 +743,11 @@ if [[ "$iboot_only" == '0' ]]; then
         "$bin"/KPlooshFinder work/kcache.raw work/kcache.patched
         "$bin"/kerneldiff work/kcache.raw work/kcache.patched work/kc.bpatch
 
-        # -J 条件对齐 LIK：A10+ 或 (Linux && iOS >= 14)
+        # -J 只对 A10+ 必要；A9 及以下（含 Linux 上的 iPad 5）不需要
+        # LIK 原条件里的 "linux && iOS>=14" 过宽，会让 A9 在 Linux 上触发
+        # img4 `cannot set convert`（kernelcache 本身未被 LZFSE 压缩过，无需重压）
         img4_j_flag=""
-        if (( device_proc >= 10 )) || { [ "$platform" = "linux" ] && (( target_vers_maj >= 14 )); }; then
+        if (( device_proc >= 10 )); then
             img4_j_flag="-J"
         fi
         echo_text "kernelcache -J flag: ${img4_j_flag:-none}"
@@ -750,6 +822,11 @@ if [[ "$iboot_only" == '0' ]]; then
     if [ "$major" -eq 7 ] || [ "$major" -eq 8 ]; then
         rd_grow=50000000
     fi
+    _cur_size=$(stat -f%z work/ramdisk.dmg 2>/dev/null || stat -c%s work/ramdisk.dmg 2>/dev/null || echo 0)
+    if [ "$_cur_size" -gt 0 ] && [ "$rd_grow" -le "$_cur_size" ]; then
+        rd_grow=$((_cur_size + 100000000))
+    fi
+    unset _cur_size
 
     # --- 选择主 SSH tar（ATV/T2 优先，其次 7/8 的 iram，最后 ssh64）---
     sshtar_src="resources/sshtars/ssh64.tar"
@@ -810,14 +887,26 @@ if [[ "$iboot_only" == '0' ]]; then
         libcharset_local="12rd/libcharset.1.dylib"
     fi
 
-    # --- 主注入：智能 grow 循环 ---
-    # 每次从原始 work/ramdisk.dmg 复制，失败 +10MB 重试，避免硬编码过大/过小
     echo_text "Injecting $(basename "$sshtar_src") into ramdisk (tool: $(basename "$rd_tool"))"
     go=1
+    grow_unsupported=0
     while [ "$go" -ne 0 ]; do
         cp -v work/ramdisk.dmg work/temprd
-        echo_text "Growing to ${rd_grow} bytes"
-        "$rd_tool" work/temprd grow "$rd_grow"
+
+        if [ "$grow_unsupported" = "0" ]; then
+            echo_text "Growing to ${rd_grow} bytes"
+            if ! "$rd_tool" work/temprd grow "$rd_grow" 2>work/grow.err; then
+                cat work/grow.err
+                if grep -qi 'unsupported feature' work/grow.err; then
+                    echo_warn "apfs-tool grow: unsupported feature, injecting without grow"
+                    grow_unsupported=1
+                else
+                    echo_warn "Grow failed at ${rd_grow}, retry with +10MB"
+                    rd_grow=$((rd_grow + 10000000))
+                fi
+                continue
+            fi
+        fi
 
         go=0
 
@@ -852,6 +941,11 @@ if [[ "$iboot_only" == '0' ]]; then
         fi
 
         if [ "$go" -ne 0 ]; then
+            if [ "$grow_unsupported" = "1" ]; then
+                echo_error "Inject failed without grow (apfs-tool grow unsupported, container too small)"
+                echo_error "Update apfs-tool to a version supporting iOS $major.$minor APFS, or use macOS hdiutil path"
+                exit 1
+            fi
             echo_warn "Injection failed at grow=${rd_grow}, +10MB retry"
             rd_grow=$((rd_grow + 10000000))
         fi

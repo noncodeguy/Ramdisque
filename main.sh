@@ -429,8 +429,13 @@ if [[ "$action" == 'make' || "$action" == 'boot' || "$action" == 'make-force' ]]
     fi
 
 elif [[ "$action" == "dfu" ]]; then
-    gotorec
-    gotodfu
+    cpid="$(get_cpid)"
+    if [[ $is_c8a5 == 0 && "$cpid" == "0x8940" || "$cpid" == "0x8942" || "$cpid" == "0x8945" || "$cpid" == "0x8947" ]]; then
+        log "No checkm8-a5 specified, skipping DFU tutorial..."
+    else
+        gotorec
+        gotodfu
+    fi
 elif [[ "$action" == 'clear' ]]; then
     rm -rf "$DIR/work" "$DIR/cache" 
 elif [[ "$action" == "liter8check" ]]; then

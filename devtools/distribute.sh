@@ -42,35 +42,38 @@ while true; do
     break
   else
     error "1, 2 or 3 plz!"
+    sleep 1
   fi
 done
 
-clear
+while true; do
+  clear
+  input "Use local environment or venv? (1/2)"
+  echo " 1) venv"
+  echo " 2) local"
+  input "Make a selection:"
+  read ansvenv
+  if [[ $ansvenv == 2 ]]; then
+    log "Proceed using local environment."
+    sleep 1
+    venv=0
+    break
+  elif [[ $ansvenv == 1 ]]; then
+    log "Proceed using venv, make sure you've installed deps via setup.sh."
+    sleep 1
+    venv=1
+    break
+  else
+    error "1 or 2 plz!"
+    sleep 2
+  fi
+done
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
   # pre-compile stage, get dependencies
   clean
   chmod +x .
 
-  while true; do
-    input "Use local environment or venv? (1/2)"
-    echo " 1) venv"
-    echo " 2) local"
-    input "Make a selection:"
-    read ansvenv
-    if [[ $ansvenv == 2 ]]; then
-      log "Proceed using local environment."
-      venv=0
-      break
-    elif [[ $ansvenv == 1 ]]; then
-      log "Proceed using venv, make sure you've installed deps via setup.sh."
-      venv=1
-      break
-    else
-      error "1 or 2 plz!"
-      sleep 2
-    fi
-  done
   sleep 2
   warn
   while true; do
@@ -213,45 +216,55 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     fi
   done
 
-  if [[ $anstk == 1 ]]; then
-    exit
-  fi
-  sleep 2
-  log "Compiling Tkinter version..." 
-  if [[ $fat == 1 ]]; then
-    warn "Tkinter version only supports x86_64! For arm64 users please install Rosetta 2 to run."
-    warn "Continue with an Enter"
-    read -s
-  fi
-  python3 -m PyInstaller --clean --noconfirm --windowed \
-  --target-arch x86_64 \
-  --name Ramdisque \
-  --add-data "Contents:Contents" \
-  --collect-all pyte \
-  --collect-all pexpect \
-  --collect-all ptyprocess \
-  --collect-all tkmacosx \
-  ./Ramdisque-Tkinter.py && log "Compile success! Moving essential assets and scripts..." || error "Compile failed. Read the log if there'a any errors."
-  # move file for tkinter
-  mkdir -p "./dist/$RDSQUE"
-  mkdir -p "./dist/Ramdisque,app/Contents/Resources/icons"
-  mkdir -p "./dist/Ramdisque.app/Contents/Ramdisk/bin/Darwin"
-  cp -R ./bin/Darwin "./dist/$RDSQUE/bin"
-  cp -R resources "./dist/$RDSQUE/resources"
-  cp sshrd32.sh "./dist/$RDSQUE/sshrd32"
-  cp sshrd32.sh "./dist/$RDSQUE/sshrd32"
-  cp sshrd64.sh "./dist/$RDSQUE/sshrd64"
-  cp sshrd64e.sh "./dist/$RDSQUE/sshrd64e"
-  cp sshcommand.sh "./dist/$RDSQUE/sshcommand"
-  cp main.sh "./dist/$RDSQUE/helper"
-  cp -R ./icons ./dist/Ramdisque.app/Contents/Resources/icons
-  rm ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
-  cp ./icons/icon-windowed.icns ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
+  if [[ $anstk != 1 ]]; then
+    sleep 2
+    log "Compiling Tkinter version..." 
+    if [[ $fat == 1 ]]; then
+      warn "Tkinter version only supports x86_64! For arm64 users please install Rosetta 2 to run."
+      warn "Continue with an Enter"
+      read -s
+    fi
+    python3 -m PyInstaller --clean --noconfirm --windowed \
+    --target-arch x86_64 \
+    --name Ramdisque \
+    --add-data "Contents:Contents" \
+    --collect-all pyte \
+    --collect-all pexpect \
+    --collect-all ptyprocess \
+    --collect-all tkmacosx \
+    ./Ramdisque-Tkinter.py && log "Compile success! Moving essential assets and scripts..." || error "Compile failed. Read the log if there'a any errors."
+    # move file for tkinter
+    mkdir -p "./dist/$RDSQUE"
+    mkdir -p "./dist/Ramdisque,app/Contents/Resources/icons"
+    mkdir -p "./dist/Ramdisque.app/Contents/Ramdisk/bin/Darwin"
+    cp -R ./bin/Darwin "./dist/$RDSQUE/bin"
+    cp -R resources "./dist/$RDSQUE/resources"
+    cp sshrd32.sh "./dist/$RDSQUE/sshrd32"
+    cp sshrd32.sh "./dist/$RDSQUE/sshrd32"
+    cp sshrd64.sh "./dist/$RDSQUE/sshrd64"
+    cp sshrd64e.sh "./dist/$RDSQUE/sshrd64e"
+    cp sshcommand.sh "./dist/$RDSQUE/sshcommand"
+    cp main.sh "./dist/$RDSQUE/helper"
+    cp -R ./icons ./dist/Ramdisque.app/Contents/Resources/icons
+    rm ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
+    cp ./icons/icon-windowed.icns ./dist/Ramdisque.app/Contents/Resources/icon-windowed.icns
 
-  mv ./dist/Ramdisque.app ./Ramdisque-Tkinter.app
-  rm -rf ./Contents
+    mv ./dist/Ramdisque.app ./Ramdisque-Tkinter.app
+    rm -rf ./Contents
+  fi
   log "Compile success! You may now test your application."
 elif [[ "$(uname -s)" == "Linux" ]]; then
+
+  if [[ $venv == 1 ]]; then
+    if [[ -z "$(ls | grep venv)" ]]; then
+      error "No venv found. Please set up venv using setup.sh." && exit
+    fi
+    echo "Activating venv..."
+    source venv/bin/activate
+  fi
+  if [[ -z "$(python3 -m pip list | grep PyQt6)" || -z "$(python3 -m pip list | grep pyinstaller)" ]]; then
+    error "1 or more deps are missing. Install it via setup.sh." && exit
+  fi
   log "Moving components..."
   mkdir -p ./Contents
   cp ./sshrd32.sh ./Contents/sshrd32.sh
@@ -263,37 +276,38 @@ elif [[ "$(uname -s)" == "Linux" ]]; then
 
   log "Creating application..."
   python3 -m PyInstaller --noconfirm --windowed --onefile --name "Ramdisque" \
-    --target-arch "$(uname -m)" \
-    --add-data "Contents:Contents" \
-    --add-binary "Contents/sshrd64.sh:Contents" \
-    --add-binary "Contents/main.sh:Contents" \
-    ./Ramdisque-Qt6_Linux.py
-  
+  --target-arch "$(uname -m)" \
+  --add-data "Contents:Contents" \
+  --add-binary "Contents/sshrd64.sh:Contents" \
+  --add-binary "Contents/main.sh:Contents" \
+  ./Ramdisque-Qt6_Linux.py
+  movebin=$(uname -m)
   if [[ $anscomp == 1 ]]; then
-    log "Success! Binaries are in releaselinux."
-    exit
+    log "Success!"
+    mv ./dist/Ramdisque ./Ramdisque
+  else
+    log "Creating distribution package..."
+    mkdir releaselinux
+    mkdir releaselinux/.appconfig
+    mkdir releaselinux/ramdisquedata
+    mkdir releaselinux/ramdisquedata/Ramdisk
+    mkdir -p "releaselinux/ramdisquedata/Ramdisk/bin/Linux/$(uname -m)"
+    mv dist/Ramdisque releaselinux/Ramdisque
+    log "Copying essential files..."
+    cp -R icons releaselinux/ramdisquedata/icons
+    cp ./sshrd32.sh releaselinux/ramdisquedata/Ramdisk/sshrd32.sh
+    cp ./sshrd64.sh releaselinux/ramdisquedata/Ramdisk/sshrd64.sh
+    cp ./sshrd64e.sh releaselinux/ramdisquedata/Ramdisk/sshrd64e.sh
+    cp ./main.sh releaselinux/ramdisquedata/Ramdisk/main.sh
+    cp ./sshcommand.sh releaselinux/ramdisquedata/Ramdisk/sshcommand.sh 
+    cp ./MANUAL.md releaselinux/ramdisquedata/Ramdisk/MANUAL.md
+    cp -R "bin/Linux/$movebin" "releaselinux/ramdisquedata/Ramdisk/bin/Linux"
+    cp -R resources releaselinux/ramdisquedata/Ramdisk/resources
+    rm releaselinux/ramdisquedata/Ramdisk/resources/sshtars/jelbrek.tar.xz releaselinux/ramdisquedata/Ramdisk/resources/sshtars/TrollStore.tar releaselinux/ramdisquedata/icons/bg.png releaselinux/ramdisquedata/icons/icon-windowed.icns
+    log "Pack completed. Press Enter to compress it to a .tar.xz file"
+    read -s
+    tar -Jcvf Ramdisque-Linux.tar.xz releaselinux
   fi
-  log "Creating distribution package..."
-  mkdir releaselinux
-  mkdir releaselinux/.appconfig
-  mkdir releaselinux/ramdisquedata
-  mkdir releaselinux/ramdisquedata/Ramdisk
-  mkdir -p "releaselinux/ramdisquedata/Ramdisk/bin/Linux/$(uname -m)"
-  mv dist/Ramdisque releaselinux/Ramdisque
-  log "Copying essential files..."
-  cp -R icons releaselinux/ramdisquedata/icons
-  cp ./sshrd32.sh releaselinux/ramdisquedata/Ramdisk/sshrd32.sh
-  cp ./sshrd64.sh releaselinux/ramdisquedata/Ramdisk/sshrd64.sh
-  cp ./sshrd64e.sh releaselinux/ramdisquedata/Ramdisk/sshrd64e.sh
-  cp ./main.sh releaselinux/ramdisquedata/Ramdisk/main.sh
-  cp ./sshcommand.sh releaselinux/ramdisquedata/Ramdisk/sshcommand.sh 
-  cp ./MANUAL.md releaselinux/ramdisquedata/Ramdisk/MANUAL.md
-  cp -R "bin/Linux/$(uname -m)" "releaselinux/ramdisquedata/Ramdisk/bin/Linux"
-  cp -R resources releaselinux/ramdisquedata/Ramdisk/resources
-  rm releaselinux/ramdisquedata/Ramdisk/resources/sshtars/jelbrek.tar.xz releaselinux/ramdisquedata/Ramdisk/resources/sshtars/TrollStore.tar releaselinux/ramdisquedata/icons/bg.png releaselinux/ramdisquedata/icons/icon-windowed.icns
-  log "Pack completed. Press Enter to compress it to a .tar.xz file"
-  read -s
-  tar -Jcvf Ramdisque-Linux.tar.xz releaselinux
 else
   error "This OS does not support this tool!" && exit
 fi
