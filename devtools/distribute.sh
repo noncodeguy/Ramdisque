@@ -275,7 +275,7 @@ elif [[ "$(uname -s)" == "Linux" ]]; then
   cp ./update.sh ./Contents/update.sh
 
   log "Creating application..."
-  python3 -m PyInstaller --noconfirm --windowed --onefile --name "Ramdisque" \
+  python3 -m PyInstaller --noconfirm --windowed --name "Ramdisque" \
   --target-arch "$(uname -m)" \
   --add-data "Contents:Contents" \
   --add-binary "Contents/sshrd64.sh:Contents" \
@@ -288,7 +288,6 @@ elif [[ "$(uname -s)" == "Linux" ]]; then
   else
     log "Creating distribution package..."
     mkdir releaselinux
-    mkdir releaselinux/.appconfig
     mkdir releaselinux/ramdisquedata
     mkdir releaselinux/ramdisquedata/Ramdisk
     mkdir -p "releaselinux/ramdisquedata/Ramdisk/bin/Linux/$(uname -m)"

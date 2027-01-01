@@ -117,9 +117,10 @@ updateLinux() {
     useproxy
     log "Downloading update..."
     curl -LO --progress-bar "$p/update-linux.tar.gz" || error "Failed to get the update. Please check your internet connection."
+    log "Removing old files, adding new files..."
     mv update-linux.tar.gz "$folder/update-linux.tar.gz"
     tar xzvf "$folder/update-linux.tar.gz"
-    mv "$folder/ramdisquedata/Ramdisque" "$folder/Ramdisque"
+    rm "$folder/Ramdisque" && mv "$folder/ramdisquedata/Ramdisque" "$folder/Ramdisque"
     touch "$folder/ramdisquedata/.appconfig/$updated"
     log "Update completed! You may now launch your application to test it out."
 }
